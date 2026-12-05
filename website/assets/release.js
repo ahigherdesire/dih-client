@@ -6,50 +6,50 @@ window.DIH_RELEASE = {
   "repo": "https://github.com/ahigherdesire/dih-client",
   "channels": {
     "stable": {
-      "version": "5.1.6",
-      "label": "5.1.6",
-      "tag": "v5.1.6",
-      "notes": "https://github.com/ahigherdesire/dih-client/releases/tag/v5.1.6",
+      "version": "5.1.10",
+      "label": "5.1.10",
+      "tag": "v5.1.10",
+      "notes": "https://github.com/ahigherdesire/dih-client/releases/tag/v5.1.10",
       "builds": {
         "1.21.11-fabric": {
-          "file": "DIH-Client-5.1.6-1.21.11.jar",
-          "size": "22.5 MB",
-          "sha256": "22fa188f9c57d211943fff6ac3bc116a7293ce84a5ac7729547bce4a13af19ba"
+          "file": "DIH-Client-5.1.10-1.21.11.jar",
+          "size": "22.6 MB",
+          "sha256": "860d511c0819930712e33e2d10a9e7fc77d63a568063cae1a8f6a32adfb15363"
         },
         "26.1.2-fabric": {
-          "file": "DIH-Client-5.1.6-26.1.2.jar",
+          "file": "DIH-Client-5.1.10-26.1.2.jar",
           "size": "22.6 MB",
-          "sha256": "4841cde20b591081fec4312311654cc94a3d5c541a9db970a216a7d0f9d2f420"
+          "sha256": "64091a14578dcbac714911a700ceb8c6e0bcc7923d22f2260e8576bef7ee6234"
         },
         "26.2-forge": {
-          "file": "DIH-Client-5.1.6-26.2-forge.jar",
+          "file": "DIH-Client-5.1.10-26.2-forge.jar",
           "size": "22.5 MB",
-          "sha256": "c6daa68f9e358043efe5e88c4ac604f616d6fe076d61ffcf1532997b8d725295"
+          "sha256": "f33961c5a6bc49f661557955d3bd357af52a98556013ffc9e06b785ab0bf9e4c"
         },
         "26.2-neoforge": {
-          "file": "DIH-Client-5.1.6-26.2-neoforge.jar",
-          "size": "21.8 MB",
-          "sha256": "383177e7a6ecc1da398280d85d6259d78c963955e52f200f41c405233a8a73bd"
+          "file": "DIH-Client-5.1.10-26.2-neoforge.jar",
+          "size": "21.9 MB",
+          "sha256": "073a90c979453d549bd719c52b1b35ff2ac042139b714d06b3779ea5201784bb"
         },
         "26.2-fabric": {
-          "file": "DIH-Client-5.1.6-26.2.jar",
+          "file": "DIH-Client-5.1.10-26.2.jar",
           "size": "22.6 MB",
-          "sha256": "2641fd000b55fa683ecd036a79a67ced50fddbb77c869b3ff97adf5edd904511"
+          "sha256": "fe642bae9889086ca7789196abe85d86b1cec649701e305f5b6cc70fad544604"
         },
         "26.3-forge": {
-          "file": "DIH-Client-5.1.6-26.3-forge.jar",
-          "size": "22.4 MB",
-          "sha256": "81f23327d0b8e9adddd0a85bb23840d05f581383f9ff7b5397b2ec98664e542a"
+          "file": "DIH-Client-5.1.10-26.3-forge.jar",
+          "size": "22.5 MB",
+          "sha256": "742b7e9491c5bc22c90470ad83bb9f82cb981bfbdcf232ad1d7dcdb19580f056"
         },
         "26.3-neoforge": {
-          "file": "DIH-Client-5.1.6-26.3-neoforge.jar",
-          "size": "21.8 MB",
-          "sha256": "6feed67f5f00d4ca9c9853d53151ba50aa11abcfe887765e13e758d7625858c6"
+          "file": "DIH-Client-5.1.10-26.3-neoforge.jar",
+          "size": "21.9 MB",
+          "sha256": "aae8643f6ab1888510c1f8f30b9ad484cfd2cb38ddf2f6275ca4a82ab35b3e4a"
         },
         "26.3-fabric": {
-          "file": "DIH-Client-5.1.6-26.3.jar",
+          "file": "DIH-Client-5.1.10-26.3.jar",
           "size": "22.6 MB",
-          "sha256": "133759bbd529c00f7768f4d2b5b58a0ef1be055096fe115f2bea51e359d5e06d"
+          "sha256": "3382dd8b3bf4fe8677dc338669688bba9cf95a616614fd7cb383d98d19d6032d"
         }
       }
     },
