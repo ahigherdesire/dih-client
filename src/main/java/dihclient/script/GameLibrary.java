@@ -599,6 +599,17 @@ public final class GameLibrary {
                 return stack.isEmpty() ? null : stack.getHoverName().getString();
             });
         });
+        lib.define("GUI", "slotDurability(slot)", "Uses left before the item in a GUI slot breaks, or -1 if it can't break or the slot is empty.", 1, 1, a -> {
+            int slot = a.integer(0);
+            return onClient(() -> (double) durabilityLeft(stackAt(slot)));
+        });
+        lib.define("GUI", "slotMaxDurability(slot)", "Uses a brand-new copy of the item in a GUI slot has, or -1 if it can't break or the slot is empty.", 1, 1, a -> {
+            int slot = a.integer(0);
+            return onClient(() -> {
+                ItemStack stack = stackAt(slot);
+                return stack.isEmpty() || !stack.isDamageableItem() ? -1.0 : (double) stack.getMaxDamage();
+            });
+        });
         lib.define("GUI", "slotCount(slot)", "How many items are in a GUI slot (0 if empty).", 1, 1, a -> {
             int slot = a.integer(0);
             return onClient(() -> (double) stackAt(slot).getCount());
