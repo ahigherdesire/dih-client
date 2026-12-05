@@ -2,6 +2,7 @@ package dihclient.script;
 
 import dihclient.commands.DihCommands;
 import dihclient.modules.DihAntiBot;
+import dihclient.modules.PackHideState;
 import dihclient.modules.TeamsModule;
 import dihclient.script.lang.Interpreter;
 import dihclient.script.lang.Library;
@@ -20,8 +21,13 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.ExperienceOrb;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.food.FoodProperties;
@@ -29,7 +35,11 @@ import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
@@ -406,6 +416,59 @@ public final class GameLibrary {
                 return false;
             });
         });
+        lib.define("Inventory", "inventoryItems()", "All 36 inventory slots in one read: a list of item ids (null for empty). Index 0-8 is the hotbar, so list index i is clickInventory(i + 1).", 0, 0,
+            a -> onPlayer(p -> {
+                List<Object> out = new ArrayList<>();
+                for (int i = 0; i < 36; i++) out.add(itemId(p.getInventory().getItem(i)));
+                return out;
+            }));
+        lib.define("Inventory", "inventoryUses()", "All 36 inventory slots in one read: uses left before each item breaks, -1 if it can't break or the slot is empty. Same order as inventoryItems().", 0, 0,
+            a -> onPlayer(p -> {
+                List<Object> out = new ArrayList<>();
+                for (int i = 0; i < 36; i++) out.add((double) durabilityLeft(p.getInventory().getItem(i)));
+                return out;
+            }));
+        lib.define("Inventory", "dropExcept(item, keepSlots)", "Throw every item of this kind on the ground (where you look) except 1 in each of the first keepSlots slots holding it (default 0: throw all). Returns how many were thrown.", 1, 2,
+            a -> dropExcept(a, a.string(0), Math.max(0, a.integer(1, 0))));
+    }
+
+    private static String itemId(ItemStack stack) {
+        return stack == null || stack.isEmpty() ? null : BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath();
+    }
+
+    /**
+     * Throws {@code item} until 1 is left in each of the first {@code keepSlots} slots holding it. A kept stack
+     * is picked up, 1 is right-clicked back into its slot and the rest is thrown from the cursor; any other
+     * stack is thrown whole.
+     */
+    private static double dropExcept(Library.Args a, String item, int keepSlots) {
+        int thrown = 0;
+        int kept = 0;
+        for (int i = 0; i < 36; i++) {
+            int index = i;
+            boolean keep = kept < keepSlots;
+            int[] done = onPlayer(p -> {
+                ItemStack s = p.getInventory().getItem(index);
+                if (!matches(s, item)) return new int[] {0, 0};
+                int n = s.getCount();
+                int slot = inventoryMenuSlot(index);
+                AbstractContainerMenu menu = menu();
+                if (slot < 0 || menu == null || PackHideState.isHardLocked()) return new int[] {0, 0};
+                if (!keep) {
+                    return new int[] {DihInventoryClickHelper.click(mc(), slot, 1, ContainerInput.THROW) ? n : 0, 0};
+                }
+                if (n <= 1 || !menu.getCarried().isEmpty()) return new int[] {0, 1};
+                DihInventoryClickHelper.click(mc(), slot, 0, ContainerInput.PICKUP);    // take the stack
+                DihInventoryClickHelper.click(mc(), slot, 1, ContainerInput.PICKUP);    // put 1 back
+                int rest = menu.getCarried().getCount();
+                mc().gameMode.handleContainerInput(menu.containerId, AbstractContainerMenu.SLOT_CLICKED_OUTSIDE, 0, ContainerInput.PICKUP, p);
+                return new int[] {rest, 1};
+            });
+            thrown += done[0];
+            kept += done[1];
+            if (done[0] > 0) a.interpreter().waitTicks(1);
+        }
+        return thrown;
     }
 
     /**
@@ -576,6 +639,12 @@ public final class GameLibrary {
             a -> transfer(a, a.string(0), true, Integer.MAX_VALUE));
         lib.define("GUI", "withdraw(item, amount)", "Shift-click stacks of item from the open container into your inventory until you have taken at least amount (default: all). Returns the number moved.", 1, 2,
             a -> transfer(a, a.string(0), false, a.integer(1, Integer.MAX_VALUE)));
+        lib.define("GUI", "chestItems()", "The open container's own slots in one read: a list of item ids (null for empty). List index i is clickSlot(i). Empty list if no container is open.", 0, 0,
+            a -> onClient(() -> containerColumn(s -> itemId(s))));
+        lib.define("GUI", "chestCounts()", "The open container's own slots in one read: how many items are in each (0 if empty). Same order as chestItems().", 0, 0,
+            a -> onClient(() -> containerColumn(s -> (double) s.getCount())));
+        lib.define("GUI", "chestUses()", "The open container's own slots in one read: uses left before each item breaks, -1 if it can't break or the slot is empty. Same order as chestItems().", 0, 0,
+            a -> onClient(() -> containerColumn(s -> (double) durabilityLeft(s))));
         lib.define("GUI", "closeGui()", "Close the open screen.", 0, 0, a -> {
             onClient(() -> {
                 if (mc().gui.screen() != null) DihGuiActions.closeCurrentScreen(mc(), true, false);
@@ -711,6 +780,17 @@ public final class GameLibrary {
         return -1;
     }
 
+    /** One value per slot of the open container (not the player's inventory), in menu order; empty when none is open. */
+    private static List<Object> containerColumn(java.util.function.Function<ItemStack, Object> value) {
+        List<Object> out = new ArrayList<>();
+        if (!containerOpen()) return out;
+        for (Slot s : menu().slots) {
+            if (s.container instanceof Inventory) continue;
+            out.add(value.apply(s.getItem()));
+        }
+        return out;
+    }
+
     private static int containerSlotCount() {
         if (!containerOpen()) return 0;
         int n = 0;
@@ -793,6 +873,67 @@ public final class GameLibrary {
             if (!used) return false;
             return waitFor(a.interpreter(), 40, GameLibrary::containerOpen);
         });
+        lib.define("World", "findBlocks(block, radius)", "Every block of this type within radius (default 16, max 32), closest first, as a list of [x, y, z].", 1, 2, a -> {
+            String block = a.string(0);
+            int radius = Math.max(1, Math.min(MAX_SCAN_RADIUS, a.integer(1, 16)));
+            return onPlayer(p -> {
+                List<Object> out = new ArrayList<>();
+                for (BlockPos pos : blocksAround(p, block, radius)) out.add(xyz(pos));
+                return out;
+            });
+        });
+        lib.define("World", "openBlock(x, y, z)", "Look at and right-click the block at x, y, z (a chest, barrel...) if it is within reach, then wait for its GUI. Returns true if a GUI opened.", 3, 3, a -> {
+            BlockPos pos = BlockPos.containing(a.number(0), a.number(1), a.number(2));
+            Integer before = onPlayer(p -> {
+                if (mc().gameMode == null) return null;
+                Vec3 center = Vec3.atCenterOf(pos);
+                if (p.getEyePosition().distanceTo(center) > REACH + 0.5) return null;
+                int id = containerOpen() ? p.containerMenu.containerId : -1;
+                face(p, center);
+                mc().gameMode.useItemOn(p, InteractionHand.MAIN_HAND, new BlockHitResult(center, Direction.UP, pos, false));
+                dihclient.util.DihEntities.swing(p, InteractionHand.MAIN_HAND);
+                return id;
+            });
+            if (before == null) return false;
+            return waitFor(a.interpreter(), 40, () -> containerOpen() && mc().player.containerMenu.containerId != before);
+        });
+        lib.define("World", "isWaterSource(x, y, z)", "True if the block at x, y, z is a still water source block.", 3, 3, a -> {
+            BlockPos pos = BlockPos.containing(a.number(0), a.number(1), a.number(2));
+            return onPlayer(p -> {
+                FluidState fluid = p.level().getFluidState(pos);
+                return fluid.is(FluidTags.WATER) && fluid.isSource();
+            });
+        });
+        lib.define("World", "fillBucket(x, y, z)", "Fill an empty bucket from your hotbar at the water source at x, y, z. Only works if that block is the first thing you look at from where you stand. Returns true if you got a water bucket.", 3, 3, a -> {
+            BlockPos pos = BlockPos.containing(a.number(0), a.number(1), a.number(2));
+            Double before = onPlayer(p -> {
+                int slot = -1;
+                for (int i = 0; i < 9 && slot < 0; i++) if (matches(p.getInventory().getItem(i), "bucket")) slot = i;
+                if (slot < 0 || mc().gameMode == null) return null;
+                Vec3 eye = p.getEyePosition();
+                Vec3 center = Vec3.atCenterOf(pos);
+                if (eye.distanceTo(center) > REACH + 0.5) return null;
+                face(p, center);
+                Vec3 end = eye.add(center.subtract(eye).normalize().scale(REACH + 1));
+                BlockHitResult hit = p.level().clip(new ClipContext(eye, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.SOURCE_ONLY, p));
+                if (hit.getType() != HitResult.Type.BLOCK || !hit.getBlockPos().equals(pos)) return null;
+                double waterBuckets = 0;
+                for (ItemStack s : p.getInventory().getNonEquipmentItems()) if (matches(s, "water_bucket")) waterBuckets += s.getCount();
+                DihInventoryHelper.selectHotbarSlot(mc(), slot);
+                mc().gameMode.useItem(p, InteractionHand.MAIN_HAND);
+                return waterBuckets;
+            });
+            if (before == null) return false;
+            return waitFor(a.interpreter(), 20, () -> {
+                double n = 0;
+                for (ItemStack s : mc().player.getInventory().getNonEquipmentItems()) if (matches(s, "water_bucket")) n += s.getCount();
+                return n > before;
+            });
+        });
+        lib.define("World", "hurtReport(radius)", "One line on what could be hurting you: health, fire, lava, water, falling, potion effects, and every mob, player or projectile within radius (default 8) with its distance, closest first.", 0, 1, a -> {
+            double radius = Math.max(1, Math.min(64, a.number(0, 8)));
+            return onPlayer(p -> hurtReport(p, radius));
+        });
         lib.define("World", "macro(name)", "Run one of your saved DIH macros and wait for it to finish. Returns false if it doesn't exist.", 1, 1, a -> {
             String name = a.string(0);
             Long id = onClient(() -> {
@@ -831,6 +972,65 @@ public final class GameLibrary {
             }
         }
         return best;
+    }
+
+    private static List<Object> xyz(BlockPos pos) {
+        List<Object> out = new ArrayList<>();
+        out.add((double) pos.getX());
+        out.add((double) pos.getY());
+        out.add((double) pos.getZ());
+        return out;
+    }
+
+    /** Every block of this type within radius, closest first. */
+    private static List<BlockPos> blocksAround(LocalPlayer p, String block, int radius) {
+        String want = stripNamespace(block);
+        BlockPos origin = p.blockPosition();
+        BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
+        List<BlockPos> found = new ArrayList<>();
+        for (int dx = -radius; dx <= radius; dx++) {
+            for (int dy = -radius; dy <= radius; dy++) {
+                for (int dz = -radius; dz <= radius; dz++) {
+                    cursor.set(origin.getX() + dx, origin.getY() + dy, origin.getZ() + dz);
+                    String id = BuiltInRegistries.BLOCK.getKey(p.level().getBlockState(cursor).getBlock()).getPath();
+                    if (id.equals(want)) found.add(cursor.immutable());
+                }
+            }
+        }
+        found.sort((x, y) -> Double.compare(x.distSqr(origin), y.distSqr(origin)));
+        return found;
+    }
+
+    private static String hurtReport(LocalPlayer p, double radius) {
+        StringBuilder out = new StringBuilder();
+        out.append("hp ").append(Math.round(p.getHealth() * 10) / 10.0);
+        if (p.isOnFire()) out.append(", on fire");
+        if (p.isInLava()) out.append(", in lava");
+        if (p.isInWater()) out.append(", in water");
+        if (p.fallDistance > 2) out.append(", falling ").append(Math.round(p.fallDistance)).append(" blocks");
+        for (MobEffectInstance effect : p.getActiveEffects()) {
+            String name = effect.getEffect().unwrapKey().map(k -> k.identifier().getPath()).orElse("effect");
+            out.append(", ").append(name);
+        }
+        AABB box = p.getBoundingBox().inflate(radius);
+        List<Entity> near = new ArrayList<>();
+        for (Entity e : p.level().getEntities(p, box)) {
+            if (e instanceof ItemEntity || e instanceof ExperienceOrb) continue;
+            if (e.distanceTo(p) <= radius) near.add(e);
+        }
+        near.sort((x, y) -> Double.compare(x.distanceToSqr(p), y.distanceToSqr(p)));
+        if (near.isEmpty()) {
+            out.append(" | nothing within ").append((int) radius).append(" blocks");
+        } else {
+            out.append(" | near:");
+            for (Entity e : near) {
+                String type = BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).getPath();
+                out.append(' ').append(type);
+                if (e instanceof Player other) out.append(" (").append(other.getName().getString()).append(')');
+                out.append(' ').append(Math.round(e.distanceTo(p) * 10) / 10.0).append('m');
+            }
+        }
+        return out.toString();
     }
 
     private static void face(LocalPlayer p, Vec3 target) {

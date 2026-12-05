@@ -2538,6 +2538,9 @@ ticks. Item and block names follow the rules in `Timing and the game`.
 | `equipPickaxe(minDurability)` | Hold your best pickaxe that has at least minDurability uses left (default 1), moving it into the hotbar if needed. Returns false if you have none. |
 | `selectSlot(slot)` | Select hotbar slot 1-9. |
 | `selectItem(item)` | Select the hotbar slot holding item. Returns false if it isn't in the hotbar. |
+| `inventoryItems()` | All 36 inventory slots in one read: a list of item ids (null for empty). Index 0-8 is the hotbar, so list index i is clickInventory(i + 1). |
+| `inventoryUses()` | All 36 inventory slots in one read: uses left before each item breaks, -1 if it can't break or the slot is empty. Same order as inventoryItems(). |
+| `dropExcept(item, keepSlots)` | Throw every item of this kind on the ground (where you look) except 1 in each of the first keepSlots slots holding it (default 0: throw all). Returns how many were thrown. |
 
 ##### GUI
 
@@ -2559,6 +2562,9 @@ ticks. Item and block names follow the rules in `Timing and the game`.
 | `fillSlots(item, count)` | Take item from the open container and put exactly 1 in each of count empty inventory slots. Returns how many slots were filled. |
 | `deposit(item)` | Shift-click every stack of item from your inventory into the open container. "*" moves everything. Returns the number of items moved. |
 | `withdraw(item, amount)` | Shift-click stacks of item from the open container into your inventory until you have taken at least amount (default: all). Returns the number moved. |
+| `chestItems()` | The open container's own slots in one read: a list of item ids (null for empty). List index i is clickSlot(i). Empty list if no container is open. |
+| `chestCounts()` | The open container's own slots in one read: how many items are in each (0 if empty). Same order as chestItems(). |
+| `chestUses()` | The open container's own slots in one read: uses left before each item breaks, -1 if it can't break or the slot is empty. Same order as chestItems(). |
 | `closeGui()` | Close the open screen. |
 
 ##### World
@@ -2568,6 +2574,11 @@ ticks. Item and block names follow the rules in `Timing and the game`.
 | `findBlock(block, radius)` | Closest block of this type within radius (default 16, max 32) as [x, y, z], or null. |
 | `lookAt(x, y, z)` | Turn to face a position. |
 | `openNearest(block, radius)` | Look at and right-click the closest block of this type within reach (radius default 5), then wait for its GUI. Returns true if a GUI opened. |
+| `findBlocks(block, radius)` | Every block of this type within radius (default 16, max 32), closest first, as a list of [x, y, z]. |
+| `openBlock(x, y, z)` | Look at and right-click the block at x, y, z (a chest, barrel...) if it is within reach, then wait for its GUI. Returns true if a GUI opened. |
+| `isWaterSource(x, y, z)` | True if the block at x, y, z is a still water source block. |
+| `fillBucket(x, y, z)` | Fill an empty bucket from your hotbar at the water source at x, y, z. Only works if that block is the first thing you look at from where you stand. Returns true if you got a water bucket. |
+| `hurtReport(radius)` | One line on what could be hurting you: health, fire, lava, water, falling, potion effects, and every mob, player or projectile within radius (default 8) with its distance, closest first. |
 | `macro(name)` | Run one of your saved DIH macros and wait for it to finish. Returns false if it doesn't exist. |
 
 ##### Math
