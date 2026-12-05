@@ -2555,6 +2555,8 @@ ticks. Item and block names follow the rules in `Timing and the game`.
 | `guiSize()` | Number of the open GUI's own slots (27 for a chest or most server menus, 54 for a double chest; 0 if none). Your inventory comes after these. |
 | `slotItem(slot)` | Item id in a GUI slot, e.g. "raw_gold", or null if empty. |
 | `slotName(slot)` | Name shown on the item in a GUI slot, or null if empty. |
+| `slotDurability(slot)` | Uses left before the item in a GUI slot breaks, or -1 if it can't break or the slot is empty. |
+| `slotMaxDurability(slot)` | Uses a brand-new copy of the item in a GUI slot has, or -1 if it can't break or the slot is empty. |
 | `slotCount(slot)` | How many items are in a GUI slot (0 if empty). |
 | `findSlot(item)` | First of the GUI's own slots holding item (by id or name), or -1. |
 | `inventorySlot(n)` | GUI slot number of your own inventory slot n (1-9 hotbar, 10-36 the rows above), for clickSlot(). -1 if not shown. |
