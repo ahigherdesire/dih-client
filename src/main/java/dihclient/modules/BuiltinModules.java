@@ -1104,6 +1104,18 @@ public final class BuiltinModules {
             add(new DoubleSetting("min-speed", "Min Speed", 0.0, 0.0, 8.0, 0.1)
                 .group("Conditions").unit("b/s")
                 .description("Skips the jump when you move slower than this").build());
+
+            add(new BoolSetting("safe-landing", "Safe Landing", true)
+                .group("Safe Landing")
+                .description("Only jumps when there's a safe place to land ahead, so it won't throw you off a cliff or into the void").build());
+            add(new IntSetting("max-fall", "Max Fall", 3, 1, 20, 1)
+                .group("Safe Landing").unit("blocks")
+                .description("Won't jump off a ledge with no landing within this many blocks of your feet")
+                .visibleWhen(() -> bool("safe-landing")).build());
+            add(new BoolSetting("avoid-lava", "Avoid Lava", true)
+                .group("Safe Landing")
+                .description("Never jumps when the only landing ahead is lava or fire")
+                .visibleWhen(() -> bool("safe-landing")).build());
         }
 
         @Override
@@ -1123,6 +1135,7 @@ public final class BuiltinModules {
             if (bool("only-forward") && !MC.options.keyUp.isDown()) return;
             if (MC.player.getDeltaMovement().horizontalDistance() * 20.0 < decimal("min-speed")) return;
             if (onGroundNextTick()) return;
+            if (bool("safe-landing") && !landingSafeAhead()) return;
 
             dihclient.util.DihKeyMappingBridge.of(MC.options.keyJump).dih$simulatePress(true);
             releaseJumpNextTick = true;
@@ -1136,6 +1149,90 @@ public final class BuiltinModules {
                 .move(d.x * lead, d.y - 0.08, d.z * lead)
                 .expandTowards(0.0, -0.02 - extraDepth, 0.0);
             return !MC.level.noCollision(MC.player, next);
+        }
+
+        private static final double SAMPLE_STEP = 0.5;
+
+        /**
+         * Scans the columns a jump could carry you into and asks {@link #landingSafe}. Looks at a
+         * handful of points spread along your movement direction out to roughly a jump's reach
+         * (further when sprinting), and for each one finds the first surface you'd land on.
+         */
+        private boolean landingSafeAhead() {
+            net.minecraft.world.entity.player.Player player = MC.player;
+            int maxFall = Math.max(1, integer("max-fall"));
+            boolean avoidLava = bool("avoid-lava");
+
+            net.minecraft.world.phys.Vec3 velocity = player.getDeltaMovement();
+            net.minecraft.world.phys.Vec3 dir = velocity.horizontalDistanceSqr() > 1.0E-6
+                ? new net.minecraft.world.phys.Vec3(velocity.x, 0.0, velocity.z).normalize()
+                : net.minecraft.world.phys.Vec3.directionFromRotation(0.0F, player.getYRot());
+
+            double reach = player.isSprinting() ? 4.0 : 1.5;
+            double feetY = player.getY();
+            int top = net.minecraft.util.Mth.ceil(feetY + 1.0);
+            int bottom = net.minecraft.util.Mth.floor(feetY - maxFall) - 1;
+
+            java.util.List<Double> drops = new java.util.ArrayList<>();
+            java.util.List<Boolean> hazards = new java.util.ArrayList<>();
+            net.minecraft.world.phys.shapes.CollisionContext ctx =
+                net.minecraft.world.phys.shapes.CollisionContext.of(player);
+
+            for (double d = SAMPLE_STEP; d <= reach + 1.0E-6; d += SAMPLE_STEP) {
+                net.minecraft.world.phys.Vec3 at = player.position().add(dir.scale(d));
+                int bx = net.minecraft.util.Mth.floor(at.x);
+                int bz = net.minecraft.util.Mth.floor(at.z);
+                boolean hazardAbove = false;
+                Double drop = null;
+                for (int y = top; y >= bottom; y--) {
+                    net.minecraft.core.BlockPos pos = new net.minecraft.core.BlockPos(bx, y, bz);
+                    if (MC.level.isOutsideBuildHeight(pos)) continue;
+                    net.minecraft.world.level.block.state.BlockState state = MC.level.getBlockState(pos);
+                    if (isLavaOrFire(state)) {
+                        hazardAbove = true;
+                        continue;
+                    }
+                    if (ScaffoldModule.standableSupportState(state, MC.level, pos, ctx)) {
+                        drop = feetY - (y + 1.0);
+                        break;
+                    }
+                }
+                if (drop == null) continue; // void within the window: not a landing
+                drops.add(drop);
+                hazards.add(hazardAbove && avoidLava);
+            }
+
+            double[] dropArr = new double[drops.size()];
+            boolean[] hazardArr = new boolean[hazards.size()];
+            for (int i = 0; i < dropArr.length; i++) {
+                dropArr[i] = drops.get(i);
+                hazardArr[i] = hazards.get(i);
+            }
+            return landingSafe(dropArr, hazardArr, maxFall);
+        }
+
+        private static boolean isLavaOrFire(net.minecraft.world.level.block.state.BlockState state) {
+            return state.getFluidState().is(net.minecraft.tags.FluidTags.LAVA)
+                || state.is(net.minecraft.world.level.block.Blocks.FIRE)
+                || state.is(net.minecraft.world.level.block.Blocks.SOUL_FIRE);
+        }
+
+        /**
+         * The jump is safe when at least one reachable column has a solid landing that isn't a
+         * hazard and is no deeper than {@code maxFall} below your feet. A {@code drop} is how far
+         * below your feet that column's surface is (negative means it's higher than you, e.g. the
+         * far side of a flat gap). Columns with no landing in range aren't passed in.
+         *
+         * @param drops   drop in blocks from feet to each sampled surface
+         * @param hazard  whether that surface sits under lava or fire you'd fall through
+         * @param maxFall largest safe drop, in blocks
+         */
+        static boolean landingSafe(double[] drops, boolean[] hazard, int maxFall) {
+            for (int i = 0; i < drops.length; i++) {
+                if (hazard[i]) continue;
+                if (drops[i] <= maxFall) return true;
+            }
+            return false;
         }
 
         @Override

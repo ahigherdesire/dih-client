@@ -70,6 +70,15 @@ public final class PackAutoReconnectState {
         return module != null && module.isEnabled();
     }
 
+    /** True when the module is on and has a server, but it has used up its attempt limit. */
+    public static boolean gaveUp() {
+        if (held) return false;
+        Module module = ModuleRegistry.get("auto-reconnect");
+        if (module == null || !module.isEnabled() || lastServer == null || lastAddress == null) return false;
+        int maxAttempts = maxAttempts(module);
+        return maxAttempts > 0 && attempts >= maxAttempts;
+    }
+
     public static boolean canShowToggle() {
         return lastServer != null && lastAddress != null && MC.allowsMultiplayer();
     }
@@ -82,6 +91,7 @@ public final class PackAutoReconnectState {
 
     public static String toggleLabel() {
         if (!moduleEnabled()) return "Auto Reconnect: OFF";
+        if (gaveUp()) return "Auto Reconnect: gave up (" + attempts + " tries)";
         double seconds = isCounting() ? Math.max(0.0, ticksLeft / 20.0) : delaySeconds();
         return String.format(java.util.Locale.ROOT, "Auto Reconnect: ON  (%.1fs)", seconds);
     }
