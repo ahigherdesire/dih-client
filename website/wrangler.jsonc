@@ -21,5 +21,10 @@
       "migrations_dir": "worker/migrations"
     }
   ],
+  // Public Schematic Library files (worker/schematics.js): files/<id> and thumbs/<id>, up to 5 MB each.
+  // Create once with: npx wrangler r2 bucket create dih-schematics
+  "r2_buckets": [
+    { "binding": "SCHEMATICS", "bucket_name": "dih-schematics" }
+  ],
   "observability": { "enabled": true }
 }

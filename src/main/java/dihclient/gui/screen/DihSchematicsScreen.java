@@ -71,6 +71,8 @@ public final class DihSchematicsScreen extends DihScreen {
         String[] row1 = {"Move", "Rotate", "Mirror", "Show / Hide", "Remove", "Folder", modeLabel};
         String[] row2 = {"Materials", "Save CSV", "Verify", "Build", "Stop", "Close"};
         addButton(x + w - OPEN_W, 17, OPEN_W, "Open File...", Button.Tone.SUCCESS, b -> SchematicDrop.pick(this.minecraft));
+        addButton(x + w - OPEN_W * 2 - gap, 17, OPEN_W, "Public Library", Button.Tone.NORMAL,
+            b -> this.minecraft.gui.setScreen(new DihSchematicLibraryScreen(this)));
         int cell = (w - gap * (row1.length - 1)) / row1.length;
         for (int i = 0; i < row1.length; i++) {
             String label = row1[i];

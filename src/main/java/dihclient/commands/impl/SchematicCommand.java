@@ -51,6 +51,8 @@ public class SchematicCommand extends Command {
         root.then(literal("list").executes(ctx -> listFiles()));
         root.then(literal("placements").executes(ctx -> listPlacements()));
         root.then(literal("menu").executes(ctx -> openLater(() -> Minecraft.getInstance().gui.setScreen(new DihSchematicsScreen(null)))));
+        root.then(literal("library").executes(ctx -> openLater(() -> Minecraft.getInstance().gui.setScreen(
+            new dihclient.gui.screen.DihSchematicLibraryScreen(null)))));
         for (String verb : new String[]{"load", "place"}) {
             root.then(literal(verb)
                 .then(RequiredArgumentBuilder.<DihCommandSource, String>argument("file", StringArgumentType.string())
@@ -217,7 +219,7 @@ public class SchematicCommand extends Command {
         say("§7" + p + "build [legit|fast|creative] / stop §8- §7build it: Grim-safe, blatant, or creative paste");
         say("§7" + p + "mode [legit|fast|creative] §8- §7the mode a plain build uses");
         say("§7" + p + "materials csv §8- §7save the material list as a spreadsheet in schematics/materials");
-        say("§7" + p + "show / hide / remove [n|all] / reload / layer <all|single|below|above> [y] / menu");
+        say("§7" + p + "show / hide / remove [n|all] / reload / layer <all|single|below|above> [y] / menu / library (the public schematic library)");
         if (baritone.utils.schematic.litematica.LitematicaHelper.isLitematicaPresent()) {
             say("§7Litematica is installed too: its placements stay separate, and #litematica builds those.");
         }
