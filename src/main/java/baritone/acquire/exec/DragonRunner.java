@@ -143,6 +143,7 @@ final class DragonRunner extends RunnerBase {
         LocalPlayer player = ctx.player();
         EnderDragon dragon = dragon(level);
         if (++ticks % 20 == 0 && trace()) trace(dragon, player);
+        if (trace()) traceHurt(level, player);
         if (dragon != null && (dragon.dragonDeathTime > 0 || !dragon.isAlive())) return finish("The dragon is dead.");
         if (podium == null) podium = podium(level);
         if (dragon == null && podium != null && level.getBlockState(podium.offset(1, 0, 1)).is(Blocks.END_PORTAL)) {
@@ -568,6 +569,24 @@ final class DragonRunner extends RunnerBase {
     private static boolean breathing(EnderDragon dragon) {
         var phase = dragon.getPhaseManager().getCurrentPhase().getPhase();
         return phase == net.minecraft.world.entity.boss.enderdragon.phases.EnderDragonPhase.SITTING_FLAMING;
+    }
+
+    private float lastHealth = -1;
+
+    /** Every hurt on standard out, with what did it and the endermen about: a death between traces says nothing. */
+    private void traceHurt(Level level, LocalPlayer player) {
+        float now = health(player);
+        if (lastHealth >= 0 && now < lastHealth - 0.01f) {
+            var source = player.getLastDamageSource();
+            StringBuilder endermen = new StringBuilder();
+            for (EnderMan e : level.getEntitiesOfClass(EnderMan.class, player.getBoundingBox().inflate(16))) {
+                endermen.append(String.format(" %.1f%s", Math.sqrt(e.distanceToSqr(player)), e.isCreepy() ? "!" : ""));
+            }
+            System.out.println("[DragonRunner] hurt " + Math.round((lastHealth - now) * 10) / 10f + " to " + Math.round(now)
+                    + " by " + (source == null ? "?" : source.getMsgId()) + " doing " + doing + " at "
+                    + ctx.playerFeet().toShortString() + " endermen" + (endermen.length() == 0 ? " none" : endermen));
+        }
+        lastHealth = now;
     }
 
     private void trace(EnderDragon dragon, LocalPlayer player) {
