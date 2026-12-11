@@ -114,6 +114,7 @@ public final class DihMacroLibraryScreen extends DihScreen {
         searchField = new EditBox(this.font, 0, 0, 100, 16, Component.literal("Search"));
         searchField.setHint(Component.literal("Search macros, authors, descriptions...  ( / )"));
         searchField.setMaxLength(64);
+        searchField.setBordered(false);
         searchField.setValue(search);
         searchField.setResponder(value -> {
             if (safeTrim(value).equals(search)) return;
@@ -153,9 +154,9 @@ public final class DihMacroLibraryScreen extends DihScreen {
 
     private void layoutWidgets() {
         boolean share = modal == Modal.SHARE;
-        searchField.setX(toolbarX());
-        searchField.setY(toolbarY() + 2);
-        searchField.setWidth(Math.max(60, searchWidth()));
+        searchField.setX(toolbarX() + 16);
+        searchField.setY(toolbarY() + 5);
+        searchField.setWidth(Math.max(40, searchWidth() - 22));
         searchField.visible = modal == Modal.NONE;
 
         int fx = shareFormX();
@@ -193,9 +194,21 @@ public final class DihMacroLibraryScreen extends DihScreen {
     private int cardW() { return (gridW() - 6 - GAP * (columns() - 1)) / columns(); }
 
     /** Sort buttons, refresh: everything right of the search box. */
+    private boolean compactToolbar() { return winW() < 640; }
+
+    private String sortLabel(MacroLibrary.Sort s) {
+        if (!compactToolbar()) return s.label;
+        return switch (s) {
+            case STARS -> "Top";
+            case DOWNLOADS -> "Installs";
+            case TRENDING -> "Trending";
+            case NEWEST -> "New";
+        };
+    }
+
     private int sortStripW() {
         int w = 0;
-        for (MacroLibrary.Sort s : MacroLibrary.Sort.values()) w += width(s.label) + 14 + 4;
+        for (MacroLibrary.Sort s : MacroLibrary.Sort.values()) w += width(sortLabel(s)) + 14 + 4;
         return w + 22;
     }
 
@@ -229,7 +242,7 @@ public final class DihMacroLibraryScreen extends DihScreen {
         DihUiScale.pushOverlayScale(graphics);
         try {
             UiRenderer.rect(graphics, UiBounds.of(0, 0, screenWidth(), screenHeight()), 0xB0000000);
-            UiRenderer.roundFrame(graphics, UiBounds.of(winX(), winY(), winW(), winH()), 6, WINDOW_BG, WINDOW_BORDER);
+            UiRenderer.roundedFrame(graphics, UiBounds.of(winX(), winY(), winW(), winH()), 6, WINDOW_BG, WINDOW_BORDER);
             renderHeader(graphics, bx, by);
             renderToolbar(graphics);
             if (showSidebar()) renderSidebar(graphics, bx, by);
@@ -260,28 +273,44 @@ public final class DihMacroLibraryScreen extends DihScreen {
 
     private void renderHeader(GuiGraphicsExtractor g, int mx, int my) {
         int x = winX() + 10;
-        int y = winY() + 8;
-        UiRenderer.roundRect(g, UiBounds.of(x, y + 1, 3, 13), 1, ACCENT);
-        text(g, "Macro Library", x + 8, y + 4, TEXT, 120);
-        int sub = MacroLibrary.libraryTotal();
-        text(g, sub > 0 ? sub + " shared · every step scanned" : "every step scanned", x + 8 + width("Macro Library") + 8, y + 4, FAINT, 170);
-
-        int tx = x + 8 + width("Macro Library") + 8 + Math.min(170, width(sub + " shared · every step scanned")) + 16;
-        if (winW() < 700) tx = x + 8 + width("Macro Library") + 12;
-        tx = tab(g, tx, y, Tab.EXPLORE, "Explore");
-        tx = tab(g, tx, y, Tab.STARRED, "★ Starred" + (MacroLibrary.starredCount() > 0 ? " " + MacroLibrary.starredCount() : ""));
-        tab(g, tx, y, Tab.MINE, "My Uploads");
-
+        int y = winY() + 7;
         int right = winX() + winW() - 10;
         buttons.add(CompactOverlayButton.create(right - 18, y, 18, 18, Component.literal("x"), b -> onClose())
             .setVariant(CompactOverlayButton.Variant.GHOST));
         right -= 24;
-        CompactOverlayButton share = CompactOverlayButton.create(right - 66, y, 66, 18, Component.literal("+ Share"), b -> openShare())
-            .setVariant(CompactOverlayButton.Variant.SUCCESS);
-        buttons.add(share);
-        right -= 72;
-        identity(g, right, y + 5, mx, my);
+        boolean narrow = winW() < 640;
+        String shareLabel = narrow ? "+" : "+ Share";
+        int shareW = narrow ? 18 : 66;
+        buttons.add(CompactOverlayButton.create(right - shareW, y, shareW, 18, Component.literal(shareLabel), b -> openShare())
+            .setVariant(CompactOverlayButton.Variant.SUCCESS));
+        right -= shareW + 8;
+
+        UiRenderer.rounded(g, UiBounds.of(x, y + 3, 3, 12), 1, ACCENT);
+        String title = "Macro Library";
+        text(g, title, x + 8, y + 5, TEXT, 120);
+        int tx = x + 8 + width(title) + 12;
+
+        String[] labels = {"Explore", "★ Starred" + (MacroLibrary.starredCount() > 0 ? " " + MacroLibrary.starredCount() : ""), narrow ? "Mine" : "My Uploads"};
+        int tabsW = 0;
+        for (String l : labels) tabsW += width(l) + 16 + 4;
+        int identityW = identityWidth();
+        String sub = MacroLibrary.libraryTotal() > 0 ? MacroLibrary.libraryTotal() + " shared · every step scanned" : "every step scanned";
+        boolean showSub = tx + width(sub) + 12 + tabsW + identityW + 8 < right;
+        if (showSub) {
+            text(g, sub, tx, y + 5, FAINT, width(sub) + 2);
+            tx += width(sub) + 12;
+        }
+        tx = tab(g, tx, y, Tab.EXPLORE, labels[0]);
+        tx = tab(g, tx, y, Tab.STARRED, labels[1]);
+        tx = tab(g, tx, y, Tab.MINE, labels[2]);
+        if (tx + identityW + 4 < right) identity(g, right, y + 5, mx, my);
         UiRenderer.rect(g, UiBounds.of(winX() + 1, winY() + HEADER_H, winW() - 2, 1), HAIRLINE);
+    }
+
+    private int identityWidth() {
+        if (!MacroLibrary.signedIn()) return width("Not signed in");
+        String badge = badge(MacroLibrary.myRole());
+        return width(MacroLibrary.myName()) + (badge.isEmpty() ? 0 : width(badge) + 12);
     }
 
     private int tab(GuiGraphicsExtractor g, int x, int y, Tab which, String label) {
@@ -306,11 +335,17 @@ public final class DihMacroLibraryScreen extends DihScreen {
     }
 
     private void renderToolbar(GuiGraphicsExtractor g) {
+        boolean focused = searchField.isFocused();
+        UiRenderer.roundedFrame(g, UiBounds.of(toolbarX(), toolbarY(), searchWidth(), 18), 4, 0xFF0B0C0F,
+            focused ? (ACCENT & 0x00FFFFFF) | 0xCC000000 : 0x30FFFFFF);
+        // magnifier
+        UiRenderer.roundedFrame(g, UiBounds.of(toolbarX() + 5, toolbarY() + 5, 6, 6), 3, 0xFF0B0C0F, focused ? ACCENT : FAINT);
+        UiRenderer.rect(g, UiBounds.of(toolbarX() + 10, toolbarY() + 10, 2, 2), focused ? ACCENT : FAINT);
         int x = toolbarX() + searchWidth() + 8;
         int y = toolbarY();
         for (MacroLibrary.Sort s : MacroLibrary.Sort.values()) {
-            int w = width(s.label) + 14;
-            buttons.add(CompactOverlayButton.create(x, y, w, 18, Component.literal(s.label), b -> setSort(s))
+            int w = width(sortLabel(s)) + 14;
+            buttons.add(CompactOverlayButton.create(x, y, w, 18, Component.literal(sortLabel(s)), b -> setSort(s))
                 .setVariant(sort == s ? CompactOverlayButton.Variant.FILTER_ON : CompactOverlayButton.Variant.FILTER_OFF));
             x += w + 4;
         }
@@ -324,13 +359,13 @@ public final class DihMacroLibraryScreen extends DihScreen {
         int x = sidebarX();
         int y = bodyTop();
         int h = bodyBottom() - y;
-        UiRenderer.roundFrame(g, UiBounds.of(x, y, SIDEBAR_W, h), 4, SURFACE, HAIRLINE);
+        UiRenderer.roundedFrame(g, UiBounds.of(x, y, SIDEBAR_W, h), 4, SURFACE, HAIRLINE);
         text(g, "CATEGORIES", x + 8, y + 7, FAINT, SIDEBAR_W - 16);
         int ry = y + 20;
         for (MacroLibrary.Tag t : MacroLibrary.Tag.values()) {
             boolean on = category == t;
             boolean hover = within(mx, my, x + 3, ry, SIDEBAR_W - 6, 15);
-            if (on || hover) UiRenderer.roundRect(g, UiBounds.of(x + 3, ry, SIDEBAR_W - 6, 15), 3, on ? 0x2A60A5FA : 0x14FFFFFF);
+            if (on || hover) UiRenderer.rounded(g, UiBounds.of(x + 3, ry, SIDEBAR_W - 6, 15), 3, on ? 0x2A60A5FA : 0x14FFFFFF);
             if (on) UiRenderer.rect(g, UiBounds.of(x + 3, ry + 3, 2, 9), ACCENT);
             UiRenderer.disc(g, x + 13, ry + 7.5F, 2.5F, t.color);
             text(g, t.label, x + 21, ry + 4, on ? TEXT : SOFT_TEXT, SIDEBAR_W - 50);
@@ -408,16 +443,16 @@ public final class DihMacroLibraryScreen extends DihScreen {
             int trackX = gridRight() - 3;
             int thumbH = Math.max(18, view * view / content);
             int thumbY = top + (view - thumbH) * cardScroll / Math.max(1, content - view);
-            UiRenderer.roundRect(g, UiBounds.of(trackX, thumbY, 3, thumbH), 1, 0x55FFFFFF);
+            UiRenderer.rounded(g, UiBounds.of(trackX, thumbY, 3, thumbH), 1, 0x55FFFFFF);
         }
     }
 
     private void renderCard(GuiGraphicsExtractor g, Entry e, int x, int y, int w, boolean hover) {
         boolean sel = e.id().equals(selectedId);
         int accent = tagColor(e);
-        UiRenderer.roundFrame(g, UiBounds.of(x, y, w, CARD_H), 4, sel ? SURFACE_SELECTED : hover ? SURFACE_HOVER : SURFACE,
+        UiRenderer.roundedFrame(g, UiBounds.of(x, y, w, CARD_H), 4, sel ? SURFACE_SELECTED : hover ? SURFACE_HOVER : SURFACE,
             sel ? (accent & 0x00FFFFFF) | 0xCC000000 : hover ? 0x33FFFFFF : HAIRLINE);
-        UiRenderer.roundRect(g, UiBounds.of(x, y + 6, 2, CARD_H - 12), 1, accent);
+        UiRenderer.rounded(g, UiBounds.of(x, y + 6, 2, CARD_H - 12), 1, accent);
 
         int tx = x + 10;
         int inner = w - 20;
@@ -449,7 +484,7 @@ public final class DihMacroLibraryScreen extends DihScreen {
         int pillColor = MacroLibrary.installedThisSession(e.id()) ? ACCENT : verdictColor(verdict);
         int pillW = width(pill) + 18;
         int px = x + w - 10 - pillW;
-        UiRenderer.roundRect(g, UiBounds.of(px, cy, pillW, 11), 3, (pillColor & 0x00FFFFFF) | 0x22000000);
+        UiRenderer.rounded(g, UiBounds.of(px, cy, pillW, 11), 3, (pillColor & 0x00FFFFFF) | 0x22000000);
         shield(g, px + 3, cy + 1, pillColor);
         text(g, pill, px + 13, cy + 2, pillColor, pillW);
         chips(g, e.tags(), tx, cy, px - 6 - tx);
@@ -463,12 +498,12 @@ public final class DihMacroLibraryScreen extends DihScreen {
             int x = gridX() + (i % columns()) * (cardW() + GAP);
             int y = bodyTop() + (i / columns()) * (CARD_H + GAP);
             if (y + CARD_H > bodyBottom()) break;
-            UiRenderer.roundFrame(g, UiBounds.of(x, y, cardW(), CARD_H), 4, SURFACE, HAIRLINE);
-            UiRenderer.roundRect(g, UiBounds.of(x + 10, y + 8, cardW() / 2, 7), 2, shade);
-            UiRenderer.roundRect(g, UiBounds.of(x + 10, y + 21, cardW() / 3, 6), 2, shade);
-            UiRenderer.roundRect(g, UiBounds.of(x + 10, y + 35, cardW() - 20, 6), 2, shade);
-            UiRenderer.roundRect(g, UiBounds.of(x + 10, y + 46, cardW() * 2 / 3, 6), 2, shade);
-            UiRenderer.roundRect(g, UiBounds.of(x + 10, y + CARD_H - 15, 46, 10), 3, shade);
+            UiRenderer.roundedFrame(g, UiBounds.of(x, y, cardW(), CARD_H), 4, SURFACE, HAIRLINE);
+            UiRenderer.rounded(g, UiBounds.of(x + 10, y + 8, cardW() / 2, 7), 2, shade);
+            UiRenderer.rounded(g, UiBounds.of(x + 10, y + 21, cardW() / 3, 6), 2, shade);
+            UiRenderer.rounded(g, UiBounds.of(x + 10, y + 35, cardW() - 20, 6), 2, shade);
+            UiRenderer.rounded(g, UiBounds.of(x + 10, y + 46, cardW() * 2 / 3, 6), 2, shade);
+            UiRenderer.rounded(g, UiBounds.of(x + 10, y + CARD_H - 15, 46, 10), 3, shade);
         }
     }
 
@@ -513,8 +548,8 @@ public final class DihMacroLibraryScreen extends DihScreen {
         int h = bodyBottom() - y;
         if (!dockedPane()) UiRenderer.rect(g, UiBounds.of(winX() + 1, y - 2, winW() - 2, h + 4), 0xA0000000);
         int accent = tagColor(e);
-        UiRenderer.roundFrame(g, UiBounds.of(x, y, w, h), 5, SURFACE, (accent & 0x00FFFFFF) | 0x66000000);
-        UiRenderer.roundRect(g, UiBounds.of(x + 1, y + 1, w - 2, 2), 1, accent);
+        UiRenderer.roundedFrame(g, UiBounds.of(x, y, w, h), 5, SURFACE, (accent & 0x00FFFFFF) | 0x66000000);
+        UiRenderer.rounded(g, UiBounds.of(x + 1, y + 1, w - 2, 2), 1, accent);
 
         int ix = x + 10;
         int iw = w - 20;
@@ -574,28 +609,44 @@ public final class DihMacroLibraryScreen extends DihScreen {
         }
         cy += 26;
 
-        int descLines = 0;
-        for (String line : wrap(e.description(), iw, 4)) {
-            text(g, line, ix, cy, SOFT_TEXT, iw);
-            cy += LINE;
-            descLines++;
+        // Everything below the buttons scrolls as one region, clipped to the pane.
+        int top = cy;
+        int bottom = y + h - 6;
+        if (bottom - top < 20) return;
+        DihUiScale.enableOverlayScissor(g, x + 1, top, x + w - 1, bottom);
+        int content;
+        try {
+            int ry = top - stepScroll;
+            for (String line : wrap(e.description(), iw, 6)) {
+                text(g, line, ix, ry, SOFT_TEXT, iw);
+                ry += LINE;
+            }
+            ry += 6;
+            if (detail == null || MacroLibrary.detailLoading(e.id())) {
+                text(g, "Downloading and scanning every step...", ix, ry, MUTED, iw);
+                ry += LINE;
+            } else if (!detail.error().isEmpty()) {
+                ry = notice(g, ix, ry, iw, BLOCKED, List.of(detail.error()));
+            } else {
+                ry = renderScan(g, detail.scan(), ix, ry, iw) + 8;
+                ry = renderSteps(g, detail.scan(), ix, ry, iw - 4, top, bottom, mx, my);
+            }
+            content = ry + stepScroll - top;
+        } finally {
+            g.disableScissor();
         }
-        if (descLines > 0) cy += 6;
-
-        if (detail == null || MacroLibrary.detailLoading(e.id())) {
-            text(g, "Downloading and scanning every step...", ix, cy, MUTED, iw);
-            return;
+        int view = bottom - top;
+        int maxScroll = Math.max(0, content - view);
+        if (stepScroll > maxScroll) stepScroll = maxScroll;
+        if (content > view) {
+            int thumbH = Math.max(14, view * view / content);
+            int thumbY = top + (view - thumbH) * stepScroll / Math.max(1, maxScroll);
+            UiRenderer.rect(g, UiBounds.of(x + w - 4, thumbY, 2, thumbH), 0x55FFFFFF);
         }
-        if (!detail.error().isEmpty()) {
-            notice(g, ix, cy, iw, BLOCKED, List.of(detail.error()));
-            return;
-        }
-        cy = renderScan(g, detail.scan(), ix, cy, iw);
-        renderSteps(g, detail.scan(), ix, cy + 4, iw, y + h - 8, mx, my);
     }
 
     private void stat(GuiGraphicsExtractor g, int x, int y, int w, String value, String label, int color) {
-        UiRenderer.roundRect(g, UiBounds.of(x, y, w, 24), 3, 0x0FFFFFFF);
+        UiRenderer.rounded(g, UiBounds.of(x, y, w, 24), 3, 0x0FFFFFFF);
         text(g, value, x + 6, y + 4, color, w - 10);
         text(g, label, x + 6, y + 14, FAINT, w - 10);
     }
@@ -611,8 +662,8 @@ public final class DihMacroLibraryScreen extends DihScreen {
         }
         if (scan.findings().size() > 4) lines.add("• +" + (scan.findings().size() - 4) + " more, marked in the steps below");
         int h = 20 + lines.size() * LINE + 4;
-        UiRenderer.roundRect(g, UiBounds.of(x, y, w, h), 4, (color & 0x00FFFFFF) | 0x18000000);
-        UiRenderer.roundRect(g, UiBounds.of(x, y, 2, h), 1, color);
+        UiRenderer.rounded(g, UiBounds.of(x, y, w, h), 4, (color & 0x00FFFFFF) | 0x18000000);
+        UiRenderer.rounded(g, UiBounds.of(x, y, 2, h), 1, color);
         shield(g, x + 8, y + 6, color);
         text(g, "Safety scan: " + scan.verdict().label, x + 20, y + 7, color, w - 30);
         String counts = scan.count(Level.REVIEW) + " review · " + scan.count(Level.BLOCK) + " blocked";
@@ -625,42 +676,27 @@ public final class DihMacroLibraryScreen extends DihScreen {
         return y + h;
     }
 
-    private void renderSteps(GuiGraphicsExtractor g, MacroSafetyScan scan, int x, int y, int w, int bottom, int mx, int my) {
-        text(g, "STEPS", x, y + 2, FAINT, 60);
+    /** Draws the step list from {@code y}; returns the y after it. Hit areas are clipped to {@code top..bottom}. */
+    private int renderSteps(GuiGraphicsExtractor g, MacroSafetyScan scan, int x, int y, int w, int top, int bottom, int mx, int my) {
+        text(g, "STEPS (" + scan.steps().size() + ")", x, y, FAINT, 80);
         String hint = "click a step to see every field";
-        text(g, hint, x + w - width(hint), y + 2, FAINT, w - 50);
-        int top = y + 14;
-        if (bottom - top < STEP_H) return;
-        List<StepRow> rows = stepRows(scan, w);
-        int content = 0;
-        for (StepRow r : rows) content += r.height;
-        stepScroll = Math.max(0, Math.min(stepScroll, Math.max(0, content - (bottom - top))));
-        DihUiScale.enableOverlayScissor(g, x, top, x + w, bottom);
-        try {
-            int ry = top - stepScroll;
-            for (StepRow r : rows) {
-                if (ry + r.height >= top && ry <= bottom) {
-                    if (r.field == null) renderStepHeader(g, r.step, x, ry, w, mx, my, top, bottom);
-                    else text(g, r.field, x + 30, ry + 2, MUTED, w - 36);
-                }
-                ry += r.height;
+        text(g, hint, x + w - width(hint), y, FAINT, w - 70);
+        int ry = y + 13;
+        for (StepRow r : stepRows(scan, w)) {
+            if (ry + r.height >= top && ry <= bottom) {
+                if (r.field == null) renderStepHeader(g, r.step, x, ry, w, mx, my, top, bottom);
+                else text(g, r.field, x + 30, ry + 2, MUTED, w - 36);
             }
-        } finally {
-            g.disableScissor();
+            ry += r.height;
         }
-        if (content > bottom - top) {
-            int view = bottom - top;
-            int thumbH = Math.max(14, view * view / content);
-            int thumbY = top + (view - thumbH) * stepScroll / Math.max(1, content - view);
-            UiRenderer.roundRect(g, UiBounds.of(x + w - 2, thumbY, 2, thumbH), 1, 0x55FFFFFF);
-        }
+        return ry;
     }
 
     private void renderStepHeader(GuiGraphicsExtractor g, MacroSafetyScan.Step s, int x, int y, int w, int mx, int my, int top, int bottom) {
         int color = s.level() == Level.BLOCK ? BLOCKED : s.level() == Level.REVIEW ? REVIEW : 0x00000000;
         boolean hover = mx >= x && mx < x + w && my >= Math.max(y, top) && my < Math.min(y + STEP_H, bottom);
         boolean open = expandedSteps.contains(s.index());
-        UiRenderer.roundRect(g, UiBounds.of(x, y + 1, w - 4, STEP_H - 2), 2, hover ? 0x1CFFFFFF : open ? 0x14FFFFFF : 0x0AFFFFFF);
+        UiRenderer.rounded(g, UiBounds.of(x, y + 1, w - 4, STEP_H - 2), 2, hover ? 0x1CFFFFFF : open ? 0x14FFFFFF : 0x0AFFFFFF);
         if (color != 0) UiRenderer.rect(g, UiBounds.of(x, y + 1, 2, STEP_H - 2), color);
         String num = Integer.toString(s.index() + 1);
         text(g, num, x + 20 - width(num), y + 4, FAINT, 20);
@@ -700,8 +736,8 @@ public final class DihMacroLibraryScreen extends DihScreen {
         int y = modalY();
         int w = modalW();
         int h = modalH();
-        UiRenderer.roundFrame(g, UiBounds.of(x, y, w, h), 6, 0xFF131419, 0x40FFFFFF);
-        UiRenderer.roundRect(g, UiBounds.of(x + 1, y + 1, w - 2, 2), 1, SAFE);
+        UiRenderer.roundedFrame(g, UiBounds.of(x, y, w, h), 6, 0xFF131419, 0x40FFFFFF);
+        UiRenderer.rounded(g, UiBounds.of(x + 1, y + 1, w - 2, 2), 1, SAFE);
         text(g, "Share a macro", x + 14, y + 10, TEXT, 200);
         String who = MacroLibrary.signedIn() ? "Posting as " : "Sign in with Discord to post";
         int whoW = width(who);
@@ -718,7 +754,7 @@ public final class DihMacroLibraryScreen extends DihScreen {
         int ly = y + 30;
         int lw = shareListW();
         int lh = h - 30 - 40;
-        UiRenderer.roundFrame(g, UiBounds.of(lx, ly, lw, lh), 4, SURFACE, HAIRLINE);
+        UiRenderer.roundedFrame(g, UiBounds.of(lx, ly, lw, lh), 4, SURFACE, HAIRLINE);
         text(g, "YOUR MACROS", lx + 8, ly + 6, FAINT, lw - 16);
         List<DihMacro> macros = DihMacroManager.get().getAll();
         int top = ly + 18;
@@ -732,7 +768,7 @@ public final class DihMacroLibraryScreen extends DihScreen {
                 if (ry + rowH >= top && ry <= bottom) {
                     boolean on = m.name.equals(shareMacroName);
                     boolean hover = within(mx, my, lx + 3, ry, lw - 6, rowH) && my >= top && my < bottom;
-                    if (on || hover) UiRenderer.roundRect(g, UiBounds.of(lx + 3, ry, lw - 6, rowH - 1), 3, on ? 0x2A34D399 : 0x14FFFFFF);
+                    if (on || hover) UiRenderer.rounded(g, UiBounds.of(lx + 3, ry, lw - 6, rowH - 1), 3, on ? 0x2A34D399 : 0x14FFFFFF);
                     String n = m.actions == null ? "0" : Integer.toString(m.actions.size());
                     text(g, m.name, lx + 9, ry + 4, on ? TEXT : SOFT_TEXT, lw - 30 - width(n));
                     text(g, n, lx + lw - 9 - width(n), ry + 4, FAINT, 30);
@@ -763,7 +799,7 @@ public final class DihMacroLibraryScreen extends DihScreen {
                 cy += 18;
             }
             boolean on = shareTags.contains(t);
-            UiRenderer.roundFrame(g, UiBounds.of(cx, cy, cw, 15), 4, on ? (t.color & 0x00FFFFFF) | 0x30000000 : 0x0CFFFFFF,
+            UiRenderer.roundedFrame(g, UiBounds.of(cx, cy, cw, 15), 4, on ? (t.color & 0x00FFFFFF) | 0x30000000 : 0x0CFFFFFF,
                 on ? t.color : 0x22FFFFFF);
             text(g, t.label, cx + 7, cy + 4, on ? t.color : SOFT_TEXT, cw);
             MacroLibrary.Tag pick = t;
@@ -773,6 +809,7 @@ public final class DihMacroLibraryScreen extends DihScreen {
 
         int sy = cy + 24;
         int boxBottom = y + h - 40;
+        DihUiScale.enableOverlayScissor(g, fx, sy, fx + fw, boxBottom);
         if (prepared == null) {
             notice(g, fx, sy, fw, MUTED, List.of("Pick one of your macros on the left. Its steps are scanned here before anything is sent."));
         } else if (prepared.scan() != null) {
@@ -784,6 +821,7 @@ public final class DihMacroLibraryScreen extends DihScreen {
         } else {
             notice(g, fx, sy, fw, BLOCKED, List.of(prepared.error()));
         }
+        g.disableScissor();
 
         String err = shareMessage;
         if (!err.isEmpty()) text(g, err, x + 14, y + h - 26, err.startsWith("Shared") ? SAFE : BLOCKED, w - 220);
@@ -807,8 +845,8 @@ public final class DihMacroLibraryScreen extends DihScreen {
         int h = 150;
         int x = (screenWidth() - w) / 2;
         int y = (screenHeight() - h) / 2;
-        UiRenderer.roundFrame(g, UiBounds.of(x, y, w, h), 6, 0xFF131419, 0x40FFFFFF);
-        UiRenderer.roundRect(g, UiBounds.of(x + 1, y + 1, w - 2, 2), 1, BLOCKED);
+        UiRenderer.roundedFrame(g, UiBounds.of(x, y, w, h), 6, 0xFF131419, 0x40FFFFFF);
+        UiRenderer.rounded(g, UiBounds.of(x + 1, y + 1, w - 2, 2), 1, BLOCKED);
         text(g, "Report " + (e == null ? "" : e.name()), x + 12, y + 10, TEXT, w - 24);
         text(g, "Hidden for everyone after 5 reports. Moderators review them.", x + 12, y + 24, FAINT, w - 24);
         String[] reasons = {"Harmful or malicious", "Doesn't work", "Spam or stolen", "Wrong category"};
@@ -1032,8 +1070,7 @@ public final class DihMacroLibraryScreen extends DihScreen {
         if (modal != Modal.NONE) return true;
         boolean overPane = paneOpen() && (dockedPane() ? x >= paneX() : true) && y >= bodyTop();
         if (overPane) {
-            stepScroll -= dir * STEP_H * 2;
-            if (stepScroll < 0) stepScroll = 0;
+            stepScroll = Math.max(0, stepScroll - dir * STEP_H * 2);
             return true;
         }
         cardScroll -= dir * (CARD_H + GAP) / 2;
@@ -1102,6 +1139,17 @@ public final class DihMacroLibraryScreen extends DihScreen {
     /** Dev screenshots only: opens Share with the first macro and two categories picked. */
     public void openShareForScreenshot() {
         openShare();
+        if (DihMacroManager.get().getAll().isEmpty()) {
+            DihMacro m = new DihMacro("Sugarcane Bone Meal Loop");
+            m.description = "Harvests mature sugarcane every 90 seconds, crafts paper and dumps overflow into barrels.";
+            for (String type : List.of("BREAK", "DELAY", "CRAFT", "SEND_CHAT", "INVENTORY")) {
+                net.minecraft.nbt.CompoundTag t = new net.minecraft.nbt.CompoundTag();
+                t.putString("type", type);
+                var a = DihMacro.createActionFromTag(t);
+                if (a != null) m.actions.add(a);
+            }
+            pickShareMacro(m);
+        }
         shareTags.add(MacroLibrary.Tag.FARMING);
         shareTags.add(MacroLibrary.Tag.AUTOMATION);
     }
@@ -1165,7 +1213,7 @@ public final class DihMacroLibraryScreen extends DihScreen {
             if (t == null || t == MacroLibrary.Tag.ALL) continue;
             int w = width(t.label) + 10;
             if (cx + w > x + maxW) break;
-            UiRenderer.roundFrame(g, UiBounds.of(cx, y, w, 11), 3, (t.color & 0x00FFFFFF) | 0x1E000000, (t.color & 0x00FFFFFF) | 0x80000000);
+            UiRenderer.roundedFrame(g, UiBounds.of(cx, y, w, 11), 3, (t.color & 0x00FFFFFF) | 0x1E000000, (t.color & 0x00FFFFFF) | 0x80000000);
             text(g, t.label, cx + 5, y + 2, t.color, w);
             cx += w + 4;
         }
@@ -1180,17 +1228,18 @@ public final class DihMacroLibraryScreen extends DihScreen {
         UiRenderer.rect(g, UiBounds.of(x + 3, y + 2, 2, 4), 0xFF0F1013);
     }
 
-    private void notice(GuiGraphicsExtractor g, int x, int y, int w, int color, List<String> messages) {
+    private int notice(GuiGraphicsExtractor g, int x, int y, int w, int color, List<String> messages) {
         List<String> lines = new ArrayList<>();
         for (String m : messages) lines.addAll(wrap(m, w - 16, 3));
         int h = lines.size() * LINE + 10;
-        UiRenderer.roundRect(g, UiBounds.of(x, y, w, h), 3, (color & 0x00FFFFFF) | 0x16000000);
+        UiRenderer.rounded(g, UiBounds.of(x, y, w, h), 3, (color & 0x00FFFFFF) | 0x16000000);
         UiRenderer.rect(g, UiBounds.of(x, y, 2, h), color);
         int ly = y + 5;
         for (String l : lines) {
             text(g, l, x + 9, ly, color == MUTED ? SOFT_TEXT : color, w - 14);
             ly += LINE;
         }
+        return y + h;
     }
 
     /** Draws a name in its rank gradient and, for ranks, a badge after it. Returns the x after both. */
@@ -1212,7 +1261,7 @@ public final class DihMacroLibraryScreen extends DihScreen {
         int bw = width(badge) + 8;
         int color = MmRoleColors.roleColor(role);
         cx += 4;
-        UiRenderer.roundFrame(g, UiBounds.of(cx, y - 2, bw, 11), 3, (color & 0x00FFFFFF) | 0x22000000, (color & 0x00FFFFFF) | 0xAA000000);
+        UiRenderer.roundedFrame(g, UiBounds.of(cx, y - 2, bw, 11), 3, (color & 0x00FFFFFF) | 0x22000000, (color & 0x00FFFFFF) | 0xAA000000);
         text(g, badge, cx + 4, y, color, bw);
         return cx + bw;
     }
