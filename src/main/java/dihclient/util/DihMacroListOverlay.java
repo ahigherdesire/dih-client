@@ -181,8 +181,15 @@ public class DihMacroListOverlay extends DihOverlayBase {
             DirectRow actions = new DirectRow().setGap(actionRowGap());
             actions.add(new DirectUiButton("Create New", DirectUiButton.Variant.SUCCESS, this::openCreateNew).setGrowX(true).setButtonHeight(actionButtonHeight()));
             actions.add(new DirectUiButton("Paste", DirectUiButton.Variant.DANGER, this::beginPasteMode).setGrowX(true).setButtonHeight(actionButtonHeight()));
+            actions.add(new DirectUiButton("Library", DirectUiButton.Variant.SECONDARY, DihMacroListOverlay::openLibrary).setGrowX(true).setButtonHeight(actionButtonHeight()));
             windowNode.content().add(actions);
         }
+    }
+
+    /** The Public Macro Library: browse and install shared macros, or share yours. */
+    private static void openLibrary() {
+        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+        mc.execute(() -> mc.gui.setScreen(new dihclient.gui.screen.DihMacroLibraryScreen(mc.gui.screen())));
     }
 
     private int computeViewportHeight(int itemCount) {

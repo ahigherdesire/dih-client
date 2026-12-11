@@ -68,6 +68,24 @@ Macros are stored in `config/dih/dih_macros.nbt`.
 
 The most relevant macro actions for packet work are listed in [§5.4](#54-packet-related-macro-actions).
 
+### 4.1 Public Macro Library
+
+Browse, inspect, install and share macros with other players: `.macrolib`, the **Library** button in the macro list,
+or Ctrl+K → `Macro Library`.
+
+- **Explore / Starred / My Uploads** tabs, a category sidebar with counts, search (`/`), sort by top rated, most
+  downloaded, trending or newest, and ↑↓ / Enter to move through results.
+- Click a macro to open the **inspector**: its safety scan, and every step. Click a step to see every field it stores.
+  Nothing installs until you have opened the inspector and clicked Install twice.
+- **Safety scan** (run before upload, after download, and by the server): **Safe** means in-game steps only. **Review**
+  means steps that act for you on the server (chat, commands, pay, trade, disconnect, raw packets, tools, other
+  macros); they are listed so you read them first. **Blocked** means an addon or unknown step, or Java source, a
+  payload script or a file path. A blocked macro cannot be uploaded or installed.
+- Shared macros never carry Java sources, payload scripts, file paths, account ids or key binds; installs land in the
+  **Library** folder without a key bind, and AI Tool steps arrive with dangerous tools turned off.
+- Uploading, starring and reporting need a Discord sign-in, so author names and rank badges are real. 10 uploads a day;
+  a macro is hidden after 5 reports. Server side: `website/worker/macros.js`, schema `worker/migrations/0003_macros.sql`.
+
 ---
 
 ## 5. Packet Management (read this first)

@@ -8,7 +8,11 @@
      { "total": n, "files": { "<jar>": n, ... } }
    GET /api/addons
      The reviewed addon registry (website/addons.json on dih-client main, the same file the in-game browser
-     reads), cached for five minutes. Falls back to this site's own /addons.json if GitHub is unreachable. */
+     reads), cached for five minutes. Falls back to this site's own /addons.json if GitHub is unreachable.
+   /api/macros/*
+     The Public Macro Library (see worker/macros.js). */
+
+import { macrosApi } from './macros.js';
 
 const JSON_HEADERS = { 'Cache-Control': 'public, max-age=60', 'X-Content-Type-Options': 'nosniff' };
 // link previews and crawlers follow links too; they are not downloads
@@ -17,6 +21,7 @@ const NOT_A_PERSON = /bot|crawl|spider|slurp|preview|embed|facebookexternalhit|w
 export default {
   async fetch(request, env, ctx) {
     const { pathname } = new URL(request.url);
+    if (pathname === '/api/macros' || pathname.startsWith('/api/macros/')) return macrosApi(request, env, ctx, pathname);
     if (request.method !== 'GET' && request.method !== 'HEAD') {
       return new Response('Method not allowed', { status: 405, headers: { Allow: 'GET, HEAD' } });
     }

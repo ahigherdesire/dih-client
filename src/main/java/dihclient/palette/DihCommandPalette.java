@@ -36,6 +36,7 @@ public final class DihCommandPalette {
     private static final int RECENT_MAX = 20;
     private static final String ACTION_STORE = "screen:addon-store";
     private static final String ACTION_LIBRARY = "screen:my-addons";
+    private static final String ACTION_MACRO_LIBRARY = "screen:macro-library";
 
     private DihCommandPalette() {
     }
@@ -151,6 +152,8 @@ public final class DihCommandPalette {
         // Titled "Addons" so that typing addons (or addon) puts the store first, ahead of My Addons and .addons.
         entries.add(new Entry(Kind.SCREEN, "Addons", List.of("addon store", "store", "marketplace", "browse", "install", "download", "shop"),
             "Addon store: browse, install and update addons", ACTION_STORE));
+        entries.add(new Entry(Kind.SCREEN, "Macro Library", List.of("macros", "public macros", "share macro", "download macro", "macro store"),
+            "Public Macro Library: browse, inspect and install shared macros", ACTION_MACRO_LIBRARY));
         entries.add(new Entry(Kind.SCREEN, "My Addons", List.of("addons", "installed addons", "addon library", "uninstall", "manage addons"),
             "Installed addons: status, turn off, uninstall", ACTION_LIBRARY));
         AddonStore.refreshIfStale(); // listings missing now show the next time the palette opens
@@ -230,6 +233,7 @@ public final class DihCommandPalette {
             case SCREEN -> {
                 if (action.equals(ACTION_STORE)) return new DihAddonStoreScreen(parent);
                 if (action.equals(ACTION_LIBRARY)) return new DihAddonsScreen(parent);
+                if (action.equals(ACTION_MACRO_LIBRARY)) return new dihclient.gui.screen.DihMacroLibraryScreen(parent);
                 return parent;
             }
             case ADDON -> {

@@ -889,6 +889,16 @@ Open the addon store: browse, install and manage addons. **My Addons** lists wha
 Install from a card, click **Install** again to confirm, and restart Minecraft. DIH checks each download's SHA-256 before
 installing it. The store is also on the website's Addons page.
 
+#### .macrolib
+
+Aliases: `.macrolibrary`, `.macrostore`
+
+Beta: 5.1 beta only, not in 5.0.1 stable.
+
+Open the Public Macro Library: browse, inspect, star and install macros other players shared, and share your own with
+**+ Share**. Every macro is safety-scanned and every step can be inspected before you install it. Also the **Library**
+button in the macro list, and Ctrl+K → `Macro Library`. See MANUAL.md §4.1.
+
 #### .ai
 
 Beta: 5.1 beta only, not in 5.0.1 stable.
