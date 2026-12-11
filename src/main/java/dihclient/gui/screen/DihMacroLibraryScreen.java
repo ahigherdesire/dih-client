@@ -127,10 +127,12 @@ public final class DihMacroLibraryScreen extends DihScreen {
         shareName = new EditBox(this.font, 0, 0, 100, 16, Component.literal("Name"));
         shareName.setHint(Component.literal("Name (3-40 chars)"));
         shareName.setMaxLength(40);
+        shareName.setBordered(false);
         addRenderableWidget(shareName);
         shareDescription = new EditBox(this.font, 0, 0, 100, 16, Component.literal("Description"));
         shareDescription.setHint(Component.literal("What it does and how to set it up (10-400 chars)"));
         shareDescription.setMaxLength(400);
+        shareDescription.setBordered(false);
         addRenderableWidget(shareDescription);
 
         layoutWidgets();
@@ -158,15 +160,16 @@ public final class DihMacroLibraryScreen extends DihScreen {
         searchField.setY(toolbarY() + 5);
         searchField.setWidth(Math.max(40, searchWidth() - 22));
         searchField.visible = modal == Modal.NONE;
+        searchField.setHint(Component.literal(searchWidth() < 300 ? "Search...  ( / )" : "Search macros, authors, descriptions...  ( / )"));
 
         int fx = shareFormX();
         int fw = shareFormW();
-        shareName.setX(fx);
-        shareName.setY(modalY() + 46);
-        shareName.setWidth(fw);
-        shareDescription.setX(fx);
-        shareDescription.setY(modalY() + 82);
-        shareDescription.setWidth(fw);
+        shareName.setX(fx + 6);
+        shareName.setY(modalY() + 50);
+        shareName.setWidth(fw - 12);
+        shareDescription.setX(fx + 6);
+        shareDescription.setY(modalY() + 86);
+        shareDescription.setWidth(fw - 12);
         shareName.visible = share;
         shareDescription.visible = share;
     }
@@ -209,7 +212,7 @@ public final class DihMacroLibraryScreen extends DihScreen {
     private int sortStripW() {
         int w = 0;
         for (MacroLibrary.Sort s : MacroLibrary.Sort.values()) w += width(sortLabel(s)) + 14 + 4;
-        return w + 22;
+        return w + width("Refresh") + 14;
     }
 
     private int searchWidth() { return winW() - 20 - sortStripW() - 8; }
@@ -290,7 +293,7 @@ public final class DihMacroLibraryScreen extends DihScreen {
         text(g, title, x + 8, y + 5, TEXT, 120);
         int tx = x + 8 + width(title) + 12;
 
-        String[] labels = {"Explore", "★ Starred" + (MacroLibrary.starredCount() > 0 ? " " + MacroLibrary.starredCount() : ""), narrow ? "Mine" : "My Uploads"};
+        String[] labels = {"Explore", "Starred" + (MacroLibrary.starredCount() > 0 ? " (" + MacroLibrary.starredCount() + ")" : ""), narrow ? "Mine" : "My Uploads"};
         int tabsW = 0;
         for (String l : labels) tabsW += width(l) + 16 + 4;
         int identityW = identityWidth();
@@ -349,7 +352,7 @@ public final class DihMacroLibraryScreen extends DihScreen {
                 .setVariant(sort == s ? CompactOverlayButton.Variant.FILTER_ON : CompactOverlayButton.Variant.FILTER_OFF));
             x += w + 4;
         }
-        CompactOverlayButton refresh = CompactOverlayButton.create(x, y, 18, 18, Component.literal("↻"), b -> reload())
+        CompactOverlayButton refresh = CompactOverlayButton.create(x, y, width("Refresh") + 14, 18, Component.literal("Refresh"), b -> reload())
             .setVariant(CompactOverlayButton.Variant.SECONDARY);
         refresh.active = MacroLibrary.state() != MacroLibrary.State.LOADING;
         buttons.add(refresh);
@@ -568,12 +571,17 @@ public final class DihMacroLibraryScreen extends DihScreen {
         chips(g, e.tags(), ix, cy, iw);
         cy += 15;
 
-        int statW = (iw - 9) / 4;
-        stat(g, ix, cy, statW, compact(e.stars()), "stars", MacroLibrary.isStarred(e.id()) ? STAR : TEXT);
-        stat(g, ix + (statW + 3), cy, statW, compact(e.downloads()), "installs", TEXT);
-        stat(g, ix + (statW + 3) * 2, cy, statW, Integer.toString(e.steps()), "steps", TEXT);
-        stat(g, ix + (statW + 3) * 3, cy, statW, size(e.size()), ago(e.created()), TEXT);
-        cy += 30;
+        if (h >= 230) {
+            int statW = (iw - 9) / 4;
+            stat(g, ix, cy, statW, compact(e.stars()), "stars", MacroLibrary.isStarred(e.id()) ? STAR : TEXT);
+            stat(g, ix + (statW + 3), cy, statW, compact(e.downloads()), "installs", TEXT);
+            stat(g, ix + (statW + 3) * 2, cy, statW, Integer.toString(e.steps()), "steps", TEXT);
+            stat(g, ix + (statW + 3) * 3, cy, statW, size(e.size()), ago(e.created()), TEXT);
+            cy += 30;
+        } else {
+            text(g, compact(e.stars()) + " stars · " + compact(e.downloads()) + " installs · " + e.steps() + " steps · " + ago(e.created()), ix, cy, MUTED, iw);
+            cy += 13;
+        }
 
         MacroLibrary.Detail detail = MacroLibrary.detail(e.id());
         boolean scanned = detail != null && detail.scan() != null;
@@ -597,7 +605,7 @@ public final class DihMacroLibraryScreen extends DihScreen {
         buttons.add(install);
         int bx = ix + installW + 4;
         buttons.add(CompactOverlayButton.create(bx, cy, starW, 18,
-                Component.literal(MacroLibrary.isStarred(e.id()) ? "★ Starred" : "☆ Star"), b -> onStar(e))
+                Component.literal(MacroLibrary.isStarred(e.id()) ? "Starred" : "Star"), b -> onStar(e))
             .setVariant(MacroLibrary.isStarred(e.id()) ? CompactOverlayButton.Variant.FILTER_ON : CompactOverlayButton.Variant.SECONDARY));
         bx += starW + 4;
         buttons.add(CompactOverlayButton.create(bx, cy, reportW, 18, Component.literal("Report"), b -> openReport())
@@ -785,6 +793,8 @@ public final class DihMacroLibraryScreen extends DihScreen {
         int fx = shareFormX();
         int fw = shareFormW();
         text(g, "Name", fx, y + 35, MUTED, fw);
+        UiRenderer.roundedFrame(g, UiBounds.of(fx, y + 45, fw, 17), 4, 0xFF0B0C0F, shareName.isFocused() ? SAFE : 0x30FFFFFF);
+        UiRenderer.roundedFrame(g, UiBounds.of(fx, y + 81, fw, 17), 4, 0xFF0B0C0F, shareDescription.isFocused() ? SAFE : 0x30FFFFFF);
         text(g, "Description", fx, y + 71, MUTED, fw);
         String descCount = shareDescription.getValue().length() + "/400";
         text(g, descCount, fx + fw - width(descCount), y + 71, FAINT, 60);
@@ -799,9 +809,9 @@ public final class DihMacroLibraryScreen extends DihScreen {
                 cy += 18;
             }
             boolean on = shareTags.contains(t);
-            UiRenderer.roundedFrame(g, UiBounds.of(cx, cy, cw, 15), 4, on ? (t.color & 0x00FFFFFF) | 0x30000000 : 0x0CFFFFFF,
-                on ? t.color : 0x22FFFFFF);
-            text(g, t.label, cx + 7, cy + 4, on ? t.color : SOFT_TEXT, cw);
+            if (on) pill(g, cx, cy, cw, 15, t.color, true);
+            else UiRenderer.roundedFrame(g, UiBounds.of(cx, cy, cw, 15), 4, 0xFF1A1B21, 0x22FFFFFF);
+            text(g, t.label, cx + 7, cy + 4, on ? brighten(t.color) : SOFT_TEXT, cw);
             MacroLibrary.Tag pick = t;
             hits.add(new Hit(cx, cy, cw, 15, () -> toggleShareTag(pick)));
             cx += cw + 4;
@@ -1213,10 +1223,28 @@ public final class DihMacroLibraryScreen extends DihScreen {
             if (t == null || t == MacroLibrary.Tag.ALL) continue;
             int w = width(t.label) + 10;
             if (cx + w > x + maxW) break;
-            UiRenderer.roundedFrame(g, UiBounds.of(cx, y, w, 11), 3, (t.color & 0x00FFFFFF) | 0x1E000000, (t.color & 0x00FFFFFF) | 0x80000000);
-            text(g, t.label, cx + 5, y + 2, t.color, w);
+            pill(g, cx, y, w, 11, t.color, false);
+            text(g, t.label, cx + 5, y + 2, brighten(t.color), w);
             cx += w + 4;
         }
+    }
+
+    /** A tag-style pill: soft tinted fill and a thin tinted edge, so its text stays readable. */
+    private static void pill(GuiGraphicsExtractor g, int x, int y, int w, int h, int color, boolean strong) {
+        UiRenderer.rounded(g, UiBounds.of(x, y, w, h), 3, (color & 0x00FFFFFF) | (strong ? 0x40000000 : 0x1C000000));
+        int edge = (color & 0x00FFFFFF) | (strong ? 0xC0000000 : 0x55000000);
+        UiRenderer.rect(g, UiBounds.of(x + 2, y, w - 4, 1), edge);
+        UiRenderer.rect(g, UiBounds.of(x + 2, y + h - 1, w - 4, 1), edge);
+        UiRenderer.rect(g, UiBounds.of(x, y + 2, 1, h - 4), edge);
+        UiRenderer.rect(g, UiBounds.of(x + w - 1, y + 2, 1, h - 4), edge);
+    }
+
+    private static int brighten(int color) {
+        int r = (color >> 16) & 0xFF, gr = (color >> 8) & 0xFF, b = color & 0xFF;
+        r = r + (255 - r) * 2 / 5;
+        gr = gr + (255 - gr) * 2 / 5;
+        b = b + (255 - b) * 2 / 5;
+        return 0xFF000000 | (r << 16) | (gr << 8) | b;
     }
 
     /** A small shield glyph built from rects, so it does not depend on the font having one. */
@@ -1261,8 +1289,8 @@ public final class DihMacroLibraryScreen extends DihScreen {
         int bw = width(badge) + 8;
         int color = MmRoleColors.roleColor(role);
         cx += 4;
-        UiRenderer.roundedFrame(g, UiBounds.of(cx, y - 2, bw, 11), 3, (color & 0x00FFFFFF) | 0x22000000, (color & 0x00FFFFFF) | 0xAA000000);
-        text(g, badge, cx + 4, y, color, bw);
+        pill(g, cx, y - 2, bw, 11, color, false);
+        text(g, badge, cx + 4, y, brighten(color), bw);
         return cx + bw;
     }
 
