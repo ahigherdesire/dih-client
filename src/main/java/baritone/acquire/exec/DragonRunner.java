@@ -63,6 +63,10 @@ final class DragonRunner extends RunnerBase {
     private static final double BED_TO_HEAD = 4.5;
     /** Dragon breath this close gets walked away from. */
     private static final double BREATH_DISTANCE = 4;
+    /** How far from where the flame lands to be when it starts: its cloud is 5 wide then, 7 at most. */
+    private static final double FLAME_CLEAR = 9;
+    /** Ticks into the roar (40 long) to leave the flame's way: what's left is time to walk clear. */
+    private static final int FLAME_WARNING = 8;
     /** A dragon fireball this close and flying at the player gets dodged. */
     private static final double FIREBALL_DISTANCE = 40;
     /** How far to get from where a fireball was aimed. */
@@ -109,6 +113,10 @@ final class DragonRunner extends RunnerBase {
     private int dodgeTicks;
     /** Where the walk out of dragon breath goes: kept until reached or no longer clear, so it doesn't flip-flop. */
     private BlockPos escapeTo;
+    /** The dragon's phase last tick and how many ticks it has lasted, to see the flame coming. */
+    private Object lastPhase;
+    private int phaseTicks;
+    private BlockPos flameEscape;
     private int ticks;
     /** Why the last perch had no bed, for the trace. */
     private String noBed = "";
@@ -187,7 +195,7 @@ final class DragonRunner extends RunnerBase {
             stopBreaking();
             lookDown(player);
             doing = "breath at " + breath.blockPosition().toShortString() + " r" + Math.round(breath.getRadius());
-            if (escapeTo == null || !clearOfBreath(level, escapeTo)) escapeTo = escape(level, player);
+            if (escapeTo == null || !clearOfBreath(level, escapeTo)) escapeTo = escape(level, player, null, 0);
             return walk(escapeTo == null ? new GoalRunAway(BREATH_DISTANCE + 8, breath.blockPosition())
                     : new GoalXZ(escapeTo.getX(), escapeTo.getZ()));
         }
@@ -217,6 +225,31 @@ final class DragonRunner extends RunnerBase {
             stopBreaking();
             lookDown(player);
             return walk(new GoalRunAway(DODGE_DISTANCE, dodgeFrom));
+        }
+
+        // A perched dragon roars for two seconds, then pours its flame out in front of its head: get clear first.
+        if (dragon != null) {
+            Object phase = dragon.getPhaseManager().getCurrentPhase().getPhase();
+            if (phase != lastPhase) {
+                lastPhase = phase;
+                phaseTicks = 0;
+            } else {
+                phaseTicks++;
+            }
+            Vec3 flame = flameDue(dragon) ? flameCentre(dragon) : null;
+            if (flame != null && horizontalDistanceSqr(flame, player.position()) < FLAME_CLEAR * FLAME_CLEAR) {
+                if (bed != null) return detonate(dragon, player); // set off what's placed, it's one click
+                unsneak();
+                stopBreaking();
+                lookDown(player);
+                doing = "clear of the flame";
+                if (flameEscape == null || horizontalDistanceSqr(flame, Vec3.atBottomCenterOf(flameEscape)) < FLAME_CLEAR * FLAME_CLEAR) {
+                    flameEscape = escape(level, player, flame, FLAME_CLEAR);
+                }
+                return walk(flameEscape == null ? new GoalRunAway((int) FLAME_CLEAR + 2, BlockPos.containing(flame))
+                        : new GoalXZ(flameEscape.getX(), flameEscape.getZ()));
+            }
+            if (flame == null) flameEscape = null;
         }
 
         switch (state) {
@@ -390,7 +423,7 @@ final class DragonRunner extends RunnerBase {
      * The nearest spot on land that every breath cloud near stays clear of, even grown to its widest (a fireball's
      * cloud spreads to 7 blocks), with room to spare. Fleeing only the nearest cloud can walk into the next one.
      */
-    private BlockPos escape(Level level, LocalPlayer player) {
+    private BlockPos escape(Level level, LocalPlayer player, Vec3 danger, double dangerReach) {
         BlockPos best = null;
         double bestCost = Double.MAX_VALUE;
         for (int distance = 6; distance <= 24; distance += 3) {
@@ -404,6 +437,7 @@ final class DragonRunner extends RunnerBase {
                 if (!level.getBlockState(spot.below()).is(Blocks.END_STONE)) continue;
                 if (podium != null && spot.distSqr(new BlockPos(podium.getX(), top, podium.getZ())) < 5 * 5) continue;
                 if (!clearOfBreath(level, spot)) continue;
+                if (danger != null && horizontalDistanceSqr(danger, Vec3.atBottomCenterOf(spot)) < (dangerReach + 1) * (dangerReach + 1)) continue;
                 // Short walks first, and none that cross a cloud on the way.
                 double cost = distance + (crossesBreath(level, player.position(), Vec3.atBottomCenterOf(spot)) ? 20 : 0);
                 if (cost < bestCost) {
@@ -414,6 +448,33 @@ final class DragonRunner extends RunnerBase {
             if (best != null && bestCost < 20) return best;
         }
         return best;
+    }
+
+    /**
+     * Whether the flame is about to start: late in the roar (the flame follows 40 ticks after it starts), or the
+     * first ticks of the flame, before its cloud is there to see. A dragon that has roared turns no more.
+     */
+    private boolean flameDue(EnderDragon dragon) {
+        var phase = dragon.getPhaseManager().getCurrentPhase().getPhase();
+        return (phase == net.minecraft.world.entity.boss.enderdragon.phases.EnderDragonPhase.SITTING_ATTACKING
+                && phaseTicks >= FLAME_WARNING)
+                || (phase == net.minecraft.world.entity.boss.enderdragon.phases.EnderDragonPhase.SITTING_FLAMING
+                && phaseTicks < 15);
+    }
+
+    /** Where the flame's cloud goes: on the ground two and a half blocks out in front of the head. */
+    private static Vec3 flameCentre(EnderDragon dragon) {
+        double dx = dragon.head.getX() - dragon.getX();
+        double dz = dragon.head.getZ() - dragon.getZ();
+        double length = Math.sqrt(dx * dx + dz * dz);
+        if (length < 1e-3) return dragon.head.position();
+        return new Vec3(dragon.head.getX() + dx / length * 2.5, dragon.head.getY(), dragon.head.getZ() + dz / length * 2.5);
+    }
+
+    private static double horizontalDistanceSqr(Vec3 a, Vec3 b) {
+        double dx = a.x - b.x;
+        double dz = a.z - b.z;
+        return dx * dx + dz * dz;
     }
 
     /** Whether every breath cloud near stays out of reach of {@code pos}, grown to its widest. */
