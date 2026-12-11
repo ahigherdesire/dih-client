@@ -107,6 +107,8 @@ final class DragonRunner extends RunnerBase {
     /** Where a fireball was aimed, while dodging it. */
     private BlockPos dodgeFrom;
     private int dodgeTicks;
+    /** Where the walk out of dragon breath goes: kept until reached or no longer clear, so it doesn't flip-flop. */
+    private BlockPos escapeTo;
     private int ticks;
     /** Why the last perch had no bed, for the trace. */
     private String noBed = "";
@@ -185,8 +187,11 @@ final class DragonRunner extends RunnerBase {
             stopBreaking();
             lookDown(player);
             doing = "breath at " + breath.blockPosition().toShortString() + " r" + Math.round(breath.getRadius());
-            return walk(escape(breath, player));
+            if (escapeTo == null || !clearOfBreath(level, escapeTo)) escapeTo = escape(level, player);
+            return walk(escapeTo == null ? new GoalRunAway(BREATH_DISTANCE + 8, breath.blockPosition())
+                    : new GoalXZ(escapeTo.getX(), escapeTo.getZ()));
         }
+        escapeTo = null;
         // A dragon that isn't perched hurts what its head and wings touch: never stand near it then.
         if (dragon != null && !perched(dragon) && dragon.head.distanceToSqr(player) < HEAD_CLEAR * HEAD_CLEAR) {
             bed = null;
@@ -382,20 +387,58 @@ final class DragonRunner extends RunnerBase {
     }
 
     /**
-     * A spot straight away from the cloud's middle, past the furthest it grows (a fireball's cloud spreads to 7
-     * blocks) with room to spare: a fixed spot, so the walk doesn't stop at the cloud's edge as it spreads.
+     * The nearest spot on land that every breath cloud near stays clear of, even grown to its widest (a fireball's
+     * cloud spreads to 7 blocks), with room to spare. Fleeing only the nearest cloud can walk into the next one.
      */
-    private static GoalXZ escape(AreaEffectCloud cloud, LocalPlayer player) {
-        double dx = player.getX() - cloud.getX();
-        double dz = player.getZ() - cloud.getZ();
-        double length = Math.sqrt(dx * dx + dz * dz);
-        if (length < 0.5) {
-            dx = 1;
-            dz = 0;
-            length = 1;
+    private BlockPos escape(Level level, LocalPlayer player) {
+        BlockPos best = null;
+        double bestCost = Double.MAX_VALUE;
+        for (int distance = 6; distance <= 24; distance += 3) {
+            for (int i = 0; i < 24; i++) {
+                double angle = Math.PI * 2 * i / 24;
+                int x = (int) Math.round(player.getX() + Math.cos(angle) * distance);
+                int z = (int) Math.round(player.getZ() + Math.sin(angle) * distance);
+                int top = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, x, z);
+                if (top <= level.getMinY() + 1 || Math.abs(top - player.getY()) > 4) continue; // void, a pillar or a pit
+                BlockPos spot = new BlockPos(x, top, z);
+                if (!level.getBlockState(spot.below()).is(Blocks.END_STONE)) continue;
+                if (podium != null && spot.distSqr(new BlockPos(podium.getX(), top, podium.getZ())) < 5 * 5) continue;
+                if (!clearOfBreath(level, spot)) continue;
+                // Short walks first, and none that cross a cloud on the way.
+                double cost = distance + (crossesBreath(level, player.position(), Vec3.atBottomCenterOf(spot)) ? 20 : 0);
+                if (cost < bestCost) {
+                    bestCost = cost;
+                    best = spot;
+                }
+            }
+            if (best != null && bestCost < 20) return best;
         }
-        double away = Math.max(7, cloud.getRadius()) + BREATH_DISTANCE + 3;
-        return new GoalXZ((int) Math.round(cloud.getX() + dx / length * away), (int) Math.round(cloud.getZ() + dz / length * away));
+        return best;
+    }
+
+    /** Whether every breath cloud near stays out of reach of {@code pos}, grown to its widest. */
+    private static boolean clearOfBreath(Level level, BlockPos pos) {
+        Vec3 at = Vec3.atBottomCenterOf(pos);
+        for (AreaEffectCloud cloud : level.getEntitiesOfClass(AreaEffectCloud.class, new AABB(pos).inflate(20))) {
+            double reach = Math.max(7, cloud.getRadius()) + BREATH_DISTANCE;
+            double dx = cloud.getX() - at.x;
+            double dz = cloud.getZ() - at.z;
+            if (dx * dx + dz * dz <= reach * reach) return false;
+        }
+        return true;
+    }
+
+    /** Whether the straight walk from {@code from} to {@code to} passes through a breath cloud as it is now. */
+    private static boolean crossesBreath(Level level, Vec3 from, Vec3 to) {
+        for (AreaEffectCloud cloud : level.getEntitiesOfClass(AreaEffectCloud.class, new AABB(from, to).inflate(10))) {
+            double r = cloud.getRadius() + 1;
+            double ax = to.x - from.x, az = to.z - from.z;
+            double len = ax * ax + az * az;
+            double t = len < 1e-6 ? 0 : Math.max(0, Math.min(1, ((cloud.getX() - from.x) * ax + (cloud.getZ() - from.z) * az) / len));
+            double cx = from.x + ax * t - cloud.getX(), cz = from.z + az * t - cloud.getZ();
+            if (cx * cx + cz * cz <= r * r) return true;
+        }
+        return false;
     }
 
     /** A dragon fireball within {@link #FIREBALL_DISTANCE}, flying at the player. */
@@ -787,7 +830,7 @@ final class DragonRunner extends RunnerBase {
         if (pos == null) return false;
         Vec3 at = Vec3.atBottomCenterOf(pos);
         for (AreaEffectCloud cloud : level.getEntitiesOfClass(AreaEffectCloud.class, new AABB(pos).inflate(12))) {
-            double reach = Math.max(7, cloud.getRadius()) + 1.5;
+            double reach = Math.min(7, cloud.getRadius() + 2) + 1;
             double dx = cloud.getX() - at.x;
             double dz = cloud.getZ() - at.z;
             if (dx * dx + dz * dz <= reach * reach && Math.abs(cloud.getY() - at.y) < 3) return true;
@@ -799,8 +842,12 @@ final class DragonRunner extends RunnerBase {
         List<AreaEffectCloud> clouds = level.getEntitiesOfClass(AreaEffectCloud.class,
                 player.getBoundingBox().inflate(BREATH_DISTANCE + 8));
         for (AreaEffectCloud cloud : clouds) {
-            double reach = BREATH_DISTANCE + Math.max(cloud.getRadius(), Math.min(7, cloud.getRadius() + 2));
-            if (cloud.distanceToSqr(player) <= reach * reach) return cloud;
+            // Its size now, what it grows in a second or two, and a step to spare: only the radius is synced, and
+            // a cloud grows to 7 at most. Wider than this and a perch's flame keeps the beds away the whole perch.
+            double reach = Math.min(7, cloud.getRadius() + 1) + 1.5;
+            double dx = cloud.getX() - player.getX();
+            double dz = cloud.getZ() - player.getZ();
+            if (dx * dx + dz * dz <= reach * reach && Math.abs(cloud.getY() - player.getY()) < 3) return cloud;
         }
         return null;
     }
