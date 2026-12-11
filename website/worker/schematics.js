@@ -150,15 +150,23 @@ async function idTokenKey(env) {
 }
 
 /**
- * @returns the signed-in caller, or null when the request carries no signature and {@code required} is false
+ * @returns the signed-in caller; when not {@code required}, null for an unsigned or badly signed request
  */
 async function caller(request, env, url, body, required) {
+  if (required) return verifyCaller(request, env, url, body);
+  // a public read with a stale or broken signature is answered as if unsigned rather than refused
+  try {
+    return await verifyCaller(request, env, url, body);
+  } catch (e) {
+    if (e instanceof HttpError && e.status === 401) return null;
+    throw e;
+  }
+}
+
+async function verifyCaller(request, env, url, body) {
   const h = request.headers;
   const token = h.get('X-DIH-Id');
-  if (!token) {
-    if (required) throw new HttpError(401, 'sign_in', 'Sign in with Discord in DIH to do that.');
-    return null;
-  }
+  if (!token) throw new HttpError(401, 'sign_in', 'Sign in with Discord in DIH to do that.');
   const keyB64 = h.get('X-DIH-Key') || '';
   const time = Number(h.get('X-DIH-Time') || '0');
   const nonce = h.get('X-DIH-Nonce') || '';

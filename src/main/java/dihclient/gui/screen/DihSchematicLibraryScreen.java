@@ -143,6 +143,20 @@ public final class DihSchematicLibraryScreen extends DihScreen {
         return this;
     }
 
+    /** Dev screenshots only: opens the first card on the page. */
+    public void openFirstForScreenshot() {
+        if (page != null && !page.items().isEmpty()) go(Nav.detail(page.items().getFirst()));
+    }
+
+    /** Dev screenshots only: layer view, a third of the way up. */
+    public void layerViewForScreenshot() {
+        if (!preview.ready()) return;
+        preview.setLayer(true);
+        preview.setSlice(preview.height() / 3);
+        refreshLayerTotals();
+        rebuild();
+    }
+
     @Override
     public boolean isPauseScreen() {
         return false;
@@ -493,7 +507,7 @@ public final class DihSchematicLibraryScreen extends DihScreen {
     private int sidebarW() { return narrow() ? 0 : SIDEBAR_W; }
     private int gridX() { return contentX() + (narrow() ? 0 : SIDEBAR_W + 10); }
     private int gridW() { return right() - gridX(); }
-    private int gridTop() { return bodyTop() + (narrow() ? 22 : 0) + 16; }
+    private int gridTop() { return bodyTop() + (narrow() ? 42 : 0) + 16; }
     private int gridBottom() { return bottom() - FOOTER_H; }
     private int columns() { return Math.max(1, (gridW() + GAP) / (CARD_MIN_W + GAP)); }
     private int cardW() { return (gridW() - GAP * (columns() - 1)) / columns(); }
@@ -686,8 +700,8 @@ public final class DihSchematicLibraryScreen extends DihScreen {
             buttons.add(button(sideX() + sideW() - 104, hy, 48, "Copy", this::copyList).setVariant(CompactOverlayButton.Variant.SECONDARY));
         }
         if (!e.author().id().isEmpty()) {
-            int ax = contentX() + 26 + width("by ");
-            hits.add(new Hit(contentX(), bodyTop() + 18, ax + width(e.author().name()) - contentX() + 4, 12,
+            int nameEnd = contentX() + width("by ") + width(e.author().name());
+            hits.add(new Hit(contentX(), bodyTop() + 18, nameEnd - contentX() + 4, 12,
                 () -> go(Nav.list(new Query(Scope.EXPLORE, e.author().name(), "", Sort.NEW, 1)))));
         }
     }
