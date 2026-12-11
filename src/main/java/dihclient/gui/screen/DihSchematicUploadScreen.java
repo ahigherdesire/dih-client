@@ -160,7 +160,7 @@ public final class DihSchematicUploadScreen extends DihScreen {
     private int bottomY() { return screenHeight() - 30; }
     private int chipsY() { return TOP + 146; }
     private int previewY() { return chipsY() + 46; }
-    private int previewH() { return Math.max(40, bottomY() - previewY() - 22); }
+    private int previewH() { return bottomY() - previewY() - 22; }
 
     private void rebuild() {
         buttons.clear();
@@ -341,7 +341,7 @@ public final class DihSchematicUploadScreen extends DihScreen {
         int bottom = screenHeight() - 14;
         UiRenderer.rect(g, UiBounds.of(x, top, w, bottom - top), 0x40000000);
         if (files.isEmpty()) {
-            text(g, "No schematics in the schematics folder or Downloads. Press Browse.", x + 6, top + 6, MUTED, w - 12);
+            text(g, "Nothing found. Press Browse.", x + 6, top + 6, MUTED, w - 12);
             return;
         }
         int visible = (bottom - top) / ROW;
@@ -367,11 +367,18 @@ public final class DihSchematicUploadScreen extends DihScreen {
         int w = formW();
         label(g, "Name", name.strip().length() + "/" + NAME_MAX, name.strip().length() < NAME_MIN, x, TOP + 35, w);
         int d = description.strip().length();
-        label(g, "Description", d + "/" + DESC_MAX, d < DESC_MIN, x, TOP + 69, w);
+        // the text box counts characters itself; this says how far from the minimum it is
+        label(g, "Description", d < DESC_MIN ? (DESC_MIN - d) + " more needed" : "", d < DESC_MIN, x, TOP + 69, w);
         label(g, "Categories", categories.size() + "/3", categories.isEmpty(), x, chipsY(), w);
 
         int py = previewY();
         int ph = previewH();
+        if (ph < 50) {
+            // too short a window for a preview: just the file line
+            text(g, fileStatus, x, py, error.isEmpty() ? MUTED : ERROR, w);
+            renderStatus(g);
+            return;
+        }
         UiRenderer.rect(g, UiBounds.of(x, py, w, ph), 0xFF101013);
         DihUiScale.enableOverlayScissor(g, x, py, x + w, py + ph);
         try {
@@ -385,7 +392,10 @@ public final class DihSchematicUploadScreen extends DihScreen {
             text(g, msg, x + (w - width(msg)) / 2, py + ph / 2 - 4, MUTED, w);
         }
         text(g, fileStatus, x, py + ph + 4, error.isEmpty() ? MUTED : ERROR, w);
+        renderStatus(g);
+    }
 
+    private void renderStatus(GuiGraphicsExtractor g) {
         int by = bottomY() + 5;
         String status;
         int color;
@@ -431,7 +441,7 @@ public final class DihSchematicUploadScreen extends DihScreen {
             }
             return true;
         }
-        if (preview.ready() && mx >= formX() && mx < formX() + formW() && my >= previewY() && my < previewY() + previewH()) {
+        if (preview.ready() && previewH() >= 50 && mx >= formX() && mx < formX() + formW() && my >= previewY() && my < previewY() + previewH()) {
             previewDragging = true;
             preview.press(mx, my, ve.button(), ve.hasShiftDown());
             return true;

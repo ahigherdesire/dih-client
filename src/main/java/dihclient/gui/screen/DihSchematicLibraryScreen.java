@@ -468,7 +468,7 @@ public final class DihSchematicLibraryScreen extends DihScreen {
     }
 
     private String name(String id) {
-        return names.computeIfAbsent(id, SchematicActions::displayName);
+        return names.computeIfAbsent(id, LibraryMaterials::displayName);
     }
 
     private void signIn() {
@@ -507,7 +507,7 @@ public final class DihSchematicLibraryScreen extends DihScreen {
     private int sidebarW() { return narrow() ? 0 : SIDEBAR_W; }
     private int gridX() { return contentX() + (narrow() ? 0 : SIDEBAR_W + 10); }
     private int gridW() { return right() - gridX(); }
-    private int gridTop() { return bodyTop() + (narrow() ? 42 : 0) + 16; }
+    private int gridTop() { return bodyTop() + (narrow() ? 22 : 0) + 16; }
     private int gridBottom() { return bottom() - FOOTER_H; }
     private int columns() { return Math.max(1, (gridW() + GAP) / (CARD_MIN_W + GAP)); }
     private int cardW() { return (gridW() - GAP * (columns() - 1)) / columns(); }
@@ -561,8 +561,8 @@ public final class DihSchematicLibraryScreen extends DihScreen {
             searchField.visible = list;
             if (narrow()) {
                 searchField.setX(contentX());
-                searchField.setY(bodyTop());
-                searchField.setWidth(contentW());
+                searchField.setY(bodyTop() + 1);
+                searchField.setWidth(contentW() - 118);
             } else {
                 searchField.setX(contentX() + 6);
                 searchField.setY(bodyTop() + 6);
@@ -606,7 +606,7 @@ public final class DihSchematicLibraryScreen extends DihScreen {
         } else {
             // narrow: sort cycles from a button under the search
             Sort next = Sort.values()[(q.sort().ordinal() + 1) % Sort.values().length];
-            buttons.add(button(right() - 110, bodyTop() + 20, 110, q.sort().label, () -> setQuery(new Query(q.scope(), q.text(), q.category(), next, 1), true)));
+            buttons.add(button(right() - 110, bodyTop(), 110, q.sort().label, () -> setQuery(new Query(q.scope(), q.text(), q.category(), next, 1), true)));
         }
         if (page != null) {
             int fy = bottom() - FOOTER_H + 4;
@@ -1117,12 +1117,27 @@ public final class DihSchematicLibraryScreen extends DihScreen {
         boolean hover = mx >= cx && mx < cx + colW - 2 && my >= cy && my < cy + MAT_ROW - 1 && my >= top;
         UiRenderer.rect(g, UiBounds.of(cx, cy, colW - 2, MAT_ROW - 1), hover ? 0x22FFFFFF : 0x0CFFFFFF);
         Item item = LibraryMaterials.item(id);
-        if (item != Items.AIR) g.item(new ItemStack(item), cx + 2, cy + 2);
-        else UiRenderer.rect(g, UiBounds.of(cx + 4, cy + 4, 12, 12), 0x40FFFFFF);
+        if (item == Items.AIR || !drawItem(g, item, cx + 2, cy + 2)) {
+            UiRenderer.rect(g, UiBounds.of(cx + 4, cy + 4, 12, 12), 0x40FFFFFF);
+        }
         String n = LibraryFormat.compact(count);
         int nw = width(n);
         text(g, name(id), cx + 21, cy + 6, unplaceable ? MUTED : SOFT_TEXT, colW - 21 - nw - 8);
         text(g, n, cx + colW - 6 - nw, cy + 6, unplaceable ? MUTED : TEXT, nw + 2);
+    }
+
+    /** Item icons need bound item components, which exist only in a world; outside one the cell gets a plain square. */
+    private boolean itemIconsBroken;
+
+    private boolean drawItem(GuiGraphicsExtractor g, Item item, int x, int y) {
+        if (itemIconsBroken) return false;
+        try {
+            g.item(new ItemStack(item), x, y);
+            return true;
+        } catch (RuntimeException e) {
+            itemIconsBroken = true;
+            return false;
+        }
     }
 
     private void renderMaterialTooltip(GuiGraphicsExtractor g, int mx, int my) {

@@ -73,13 +73,50 @@ public final class LibraryMaterials {
             } else if (cost.count() > 0) {
                 String id = BuiltInRegistries.ITEM.getKey(cost.item()).toString();
                 items.merge(id, n[0] * cost.count(), Long::sum);
-                stack.putIfAbsent(id, cost.item().getDefaultMaxStackSize());
+                stack.putIfAbsent(id, stackSize(cost.item()));
             }
         });
         List<Line> lines = new ArrayList<>();
         items.forEach((id, count) -> lines.add(new Line(id, count, stack.getOrDefault(id, 64))));
         lines.sort(Comparator.comparingLong(Line::count).reversed().thenComparing(Line::item));
         return new Totals(List.copyOf(lines), Map.copyOf(unplaceable), blocks);
+    }
+
+    /** @return the item's stack size, or 64 before a world is joined (item components are bound only then) */
+    public static int stackSize(Item item) {
+        try {
+            return Math.max(1, item.getDefaultMaxStackSize());
+        } catch (RuntimeException e) {
+            return 64;
+        }
+    }
+
+    /**
+     * @return the item's (or block's) in-game name, or a readable form of the id when names cannot be read yet (on the
+     * title screen item components are not bound)
+     */
+    public static String displayName(String id) {
+        try {
+            return dihclient.schematic.SchematicActions.displayName(id);
+        } catch (RuntimeException e) {
+            Identifier key = Identifier.tryParse(id);
+            try {
+                if (key != null) {
+                    var block = BuiltInRegistries.BLOCK.getOptional(key);
+                    if (block.isPresent()) return block.get().getName().getString();
+                }
+            } catch (RuntimeException ignored) {
+                // fall through to the id
+            }
+            String path = key == null ? id : key.getPath();
+            StringBuilder out = new StringBuilder();
+            for (String word : path.split("_")) {
+                if (word.isEmpty()) continue;
+                if (!out.isEmpty()) out.append(' ');
+                out.append(Character.toUpperCase(word.charAt(0))).append(word.substring(1));
+            }
+            return out.toString();
+        }
     }
 
     public static Item item(String id) {
