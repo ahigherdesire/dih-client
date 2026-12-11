@@ -1652,6 +1652,12 @@ public final class Settings {
     public final Setting<Boolean> acquireGearUp = new Setting<>(true);
 
     /**
+     * Plan {@code #acquire} the speedrun way: no iron armour or shield on the way, a sword for the Nether, and beds
+     * and blocks for the End. {@code #beat speedrun} turns this on while it runs.
+     */
+    public final Setting<Boolean> acquireSpeedrun = new Setting<>(false);
+
+    /**
      * How far, in blocks, {@code #acquire} looks for an existing crafting table or furnace before it
      * places its own.
      */

@@ -3,6 +3,7 @@ package baritone.acquire.exec;
 import baritone.acquire.model.Location;
 import baritone.acquire.model.Step;
 import baritone.api.pathing.goals.GoalGetToBlock;
+import baritone.api.pathing.goals.GoalNear;
 import baritone.api.pathing.goals.GoalXZ;
 import baritone.api.BaritoneAPI;
 import baritone.api.utils.BlockOptionalMetaLookup;
@@ -23,10 +24,11 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 
 /**
- * {@link Step.Locate} for a nether fortress: find where one is, walk there, and finish once nether bricks are all
- * around ({@link BaritoneWorldView#here}). Where it is comes from, in order: the integrated server in singleplayer
- * (the same search as {@code /locate}), the world seed entered with {@code #seedinput} on a server, or, with neither,
- * exploring straight along the axis the player faces until a fortress comes into view.
+ * {@link Step.Locate} for a nether fortress or the stronghold: find where one is, walk there, and finish once nether
+ * bricks are all around, or an end portal frame is close ({@link BaritoneWorldView#here}). Where it is comes from, in
+ * order: the integrated server in singleplayer (the same search as {@code /locate}, and for the stronghold the portal
+ * room itself), the world seed entered with {@code #seedinput} on a server, or, with neither, for a fortress,
+ * exploring straight along the axis the player faces until one comes into view.
  */
 final class LocateRunner extends RunnerBase {
 
@@ -51,9 +53,13 @@ final class LocateRunner extends RunnerBase {
         this.step = step;
     }
 
-    /** Whether this runner can find {@code site} (the stronghold comes with the End update). */
+    /** Whether this runner can find {@code site}. */
     static boolean supports(Location site) {
-        return site == Location.FORTRESS;
+        return site == Location.FORTRESS || site == Location.STRONGHOLD;
+    }
+
+    private boolean stronghold() {
+        return step.site() == Location.STRONGHOLD;
     }
 
     @Override
@@ -65,6 +71,10 @@ final class LocateRunner extends RunnerBase {
                 if (search == null) search = find();
                 if (!search.isDone()) return Result.pause();
                 target = search.getNow(null);
+                if (target == null && stronghold()) {
+                    return Result.failed("no stronghold position known: play in singleplayer, or enter the world seed "
+                            + "with #seedinput");
+                }
                 if (target == null) {
                     // Nothing known: explore straight ahead along the nearer axis.
                     exploring = true;
@@ -77,23 +87,28 @@ final class LocateRunner extends RunnerBase {
                     target = feet.offset(dx * EXPLORE_BLOCKS, 0, dz * EXPLORE_BLOCKS);
                     x.logDirect("No fortress position known: exploring toward " + target.getX() + " " + target.getZ() + ".");
                 } else {
-                    x.logDirect("Nether fortress at " + target.getX() + " " + target.getZ() + ".");
+                    x.logDirect((stronghold() ? "Stronghold portal room at " + target.getX() + " " + target.getY() + " "
+                            : "Nether fortress at ") + target.getX() + " " + target.getZ() + ".");
                 }
                 state = State.GO;
                 return Result.pause();
             }
             case GO -> {
-                if (calcFailed) return Result.failed("no path toward the fortress at " + target.getX() + " " + target.getZ());
+                if (calcFailed) return Result.failed("no path toward " + step.site().label() + " at " + target.getX() + " " + target.getZ());
                 BlockPos feet = ctx.playerFeet();
                 double dx = feet.getX() - target.getX();
                 double dz = feet.getZ() - target.getZ();
                 boolean near = dx * dx + dz * dz <= CLOSE_BLOCKS * CLOSE_BLOCKS;
                 if (near || ticks % CHECK_EVERY == 1) {
-                    // Nether bricks in view: the fortress is found, head for it.
-                    brick = nearestBrick();
+                    // Nether bricks (or a portal frame) in view: the site is found, head for it.
+                    brick = stronghold() ? EndPortalRoom.nearestFrame(ctx, CLOSE_BLOCKS * 2) : nearestBrick();
                     if (brick != null) {
                         state = State.CLOSE_IN;
                         return Result.pause();
+                    }
+                    if (near && stronghold()) {
+                        // The portal room's middle, dug down to: frames come into the scan on the way.
+                        return walk(new GoalNear(target, 2));
                     }
                     if (near) {
                         if (exploring) return Result.failed("explored " + EXPLORE_BLOCKS + " blocks and found no fortress");
@@ -103,8 +118,9 @@ final class LocateRunner extends RunnerBase {
                 return walk(new GoalXZ(target.getX(), target.getZ()));
             }
             case CLOSE_IN -> {
-                if (calcFailed) return Result.failed("no path to the fortress's nether bricks at " + brick.toShortString());
-                return walk(new GoalGetToBlock(brick));
+                if (calcFailed) return Result.failed("no path to " + step.site().label() + " at " + brick.toShortString());
+                if (stronghold() && BaritoneWorldView.here(ctx) == Location.STRONGHOLD) return Result.done();
+                return walk(stronghold() ? new GoalNear(brick, 3) : new GoalGetToBlock(brick));
             }
         }
         return Result.pause();
@@ -126,16 +142,20 @@ final class LocateRunner extends RunnerBase {
     /** The fortress position from the integrated server or the seed, off the game thread; null when neither knows. */
     private CompletableFuture<BlockPos> find() {
         BlockPos origin = ctx.playerFeet();
+        String query = stronghold() ? "tag:eye_of_ender_located" : "id:fortress";
         MinecraftServer server = ctx.minecraft().getSingleplayerServer();
         if (server != null) {
             ServerLevel level = server.getLevel(ctx.world().dimension());
             if (level != null) {
                 return CompletableFuture.supplyAsync(() -> {
-                    HolderSet<Structure> fortress = StructureCommand.resolveStructures("id:fortress", level);
-                    if (fortress == null) return null;
+                    HolderSet<Structure> structures = StructureCommand.resolveStructures(query, level);
+                    if (structures == null) return null;
                     Pair<BlockPos, Holder<Structure>> found = level.getChunkSource().getGenerator()
-                            .findNearestMapStructure(level, fortress, origin, 100, false);
-                    return found == null ? null : found.getFirst();
+                            .findNearestMapStructure(level, structures, origin, 100, false);
+                    if (found == null) return null;
+                    if (!stronghold()) return found.getFirst();
+                    BlockPos room = portalRoom(level, found.getFirst(), found.getSecond().value());
+                    return room != null ? room : found.getFirst();
                 }, server).exceptionally(e -> null);
             }
         }
@@ -143,11 +163,28 @@ final class LocateRunner extends RunnerBase {
             long seed = ClientStructureFinder.getSeed();
             var dimension = ctx.world().dimension();
             return CompletableFuture.supplyAsync(() -> {
-                SeedStructureScanner.Found found = StructureCommand.findNearestSeeded("id:fortress", seed, dimension,
+                SeedStructureScanner.Found found = StructureCommand.findNearestSeeded(query, seed, dimension,
                         origin.getX(), origin.getZ());
                 return found == null ? null : new BlockPos(found.x(), found.y(), found.z());
             }).exceptionally(e -> null);
         }
         return CompletableFuture.completedFuture(null);
+    }
+
+    /**
+     * The middle of the portal room of the stronghold that starts in {@code start}'s chunk, from the server's own
+     * structure pieces; null if it can't be read (the start is then gone to, and the frames looked for from there).
+     */
+    private static BlockPos portalRoom(ServerLevel level, BlockPos start, Structure structure) {
+        net.minecraft.world.level.ChunkPos chunk = net.minecraft.world.level.ChunkPos.containing(start);
+        net.minecraft.world.level.levelgen.structure.StructureStart structureStart = level.getChunk(chunk.x(), chunk.z(),
+                net.minecraft.world.level.chunk.status.ChunkStatus.STRUCTURE_STARTS).getStartForStructure(structure);
+        if (structureStart == null || !structureStart.isValid()) return null;
+        for (net.minecraft.world.level.levelgen.structure.StructurePiece piece : structureStart.getPieces()) {
+            if (piece instanceof net.minecraft.world.level.levelgen.structure.structures.StrongholdPieces.PortalRoom) {
+                return piece.getBoundingBox().getCenter();
+            }
+        }
+        return null;
     }
 }

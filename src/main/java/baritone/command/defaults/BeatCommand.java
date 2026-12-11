@@ -20,7 +20,7 @@ import java.util.stream.Stream;
  */
 public class BeatCommand extends Command {
 
-    private static final List<String> SUBCOMMANDS = List.of("plan", "resume", "stop", "status", "restart");
+    private static final List<String> SUBCOMMANDS = List.of("plan", "speedrun", "resume", "stop", "status", "restart");
 
     public BeatCommand(IBaritone baritone) {
         super(baritone, "beat");
@@ -37,11 +37,13 @@ public class BeatCommand extends Command {
                 case "resume" -> beat.resume();
                 case "stop" -> beat.stop();
                 case "status" -> beat.status();
-                case "restart" -> beat.restart();
+                case "restart" -> beat.restart(args.hasAny() && args.getString().equalsIgnoreCase("speedrun"));
+                case "speedrun" -> args.hasAny() && args.getString().equalsIgnoreCase("plan") ? beat.planSpeedrun() : beat.start(true);
                 default -> throw new CommandInvalidStateException("#beat " + sub + "? Try #beat, #beat plan, #beat resume, #beat stop.");
             };
             // start and resume say their own status line
-            if (!sub.isEmpty() && !sub.equals("resume")) for (String line : reply.split("\n")) logDirect(line);
+            boolean saysItself = sub.isEmpty() || sub.equals("resume") || (sub.equals("speedrun") && !reply.startsWith("#beat speedrun, from"));
+            if (!saysItself) for (String line : reply.split("\n")) logDirect(line);
         } catch (IllegalArgumentException e) {
             throw new CommandInvalidStateException(e.getMessage());
         }
@@ -64,8 +66,8 @@ public class BeatCommand extends Command {
                 "Beats the game as a campaign of 9 phases: gear, a nether portal, blaze rods, pearls, home to the",
                 "Overworld, eyes of ender, the stronghold, the End and the dragon. Progress is saved per world, so it",
                 "survives a crash or restart.",
-                "Parts that aren't built yet (going through portals, finding structures, the dragon fight) stop the",
-                "campaign with a clear message; everything before them runs.",
+                "A speedrun skips the armour, takes 6 blaze rods and 12 pearls, finds the stronghold from the seed,",
+                "and blows the dragon up with beds while it perches. Its status shows the run timer.",
                 "",
                 "Usage:",
                 "> beat - start, or carry on with this world's saved campaign",
@@ -73,7 +75,10 @@ public class BeatCommand extends Command {
                 "> beat resume - continue the saved campaign",
                 "> beat stop - stop (the campaign stays saved)",
                 "> beat status - the phase and its progress",
-                "> beat restart - forget the saved campaign and start over"
+                "> beat restart - forget the saved campaign and start over",
+                "> beat speedrun - beat it the fast way: no armour, fewer rods and pearls, beds for the dragon",
+                "> beat speedrun plan - print the speedrun route",
+                "> beat restart speedrun - forget the saved campaign and start a speedrun"
         );
     }
 }

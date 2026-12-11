@@ -32,6 +32,12 @@ public final class CampaignChain {
 
     /** Plans {@code from} and every phase after it; stops after the first phase that can't be planned. */
     public static List<PhasePlan> plan(AcquirePlanner planner, InventorySnapshot inventory, Location here, Phase from) {
+        return plan(planner, inventory, here, from, false);
+    }
+
+    /** {@link #plan(AcquirePlanner, InventorySnapshot, Location, Phase)} for the normal or the speedrun route. */
+    public static List<PhasePlan> plan(AcquirePlanner planner, InventorySnapshot inventory, Location here, Phase from,
+                                       boolean speedrun) {
         List<PhasePlan> chain = new ArrayList<>();
         InventorySnapshot inv = inventory.copy();
         Location at = here;
@@ -39,7 +45,7 @@ public final class CampaignChain {
             if (phase.ordinal() < from.ordinal()) continue;
             List<Plan> plans = new ArrayList<>();
             InventorySnapshot held = inv;
-            for (Goal goal : phase.goals(held::count)) {
+            for (Goal goal : phase.goals(held::count, speedrun)) {
                 Plan plan = planner.plan(goal, inv, at);
                 plans.add(plan);
                 if (!plan.complete()) break;

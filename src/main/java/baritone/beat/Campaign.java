@@ -21,6 +21,12 @@ public final class Campaign {
     private final long started;
     private long saved;
     private String problem = "";
+    /** The speedrun route ({@code #beat speedrun}): see {@link Phase#goals(ToIntFunction, boolean)}. */
+    private boolean speedrun;
+    /** Time spent running, in milliseconds, over every session of this run: the speedrun timer. */
+    private long runMillis;
+    /** When {@link #runMillis} last had the time since added, while the run goes; 0 while stopped. */
+    private long runningSince;
     /** Progress when last saved, by phase id ("blaze_rods" -> 4). */
     private final Map<String, Integer> counters = new LinkedHashMap<>();
     /** Remembered portal positions, by dimension ("overworld" -> x y z). */
@@ -62,6 +68,47 @@ public final class Campaign {
         this.problem = problem == null ? "" : problem;
     }
 
+    public boolean speedrun() {
+        return speedrun;
+    }
+
+    public void setSpeedrun(boolean speedrun) {
+        this.speedrun = speedrun;
+    }
+
+    /** Starts (or carries on) the run timer at {@code now}. */
+    public void clockOn(long now) {
+        if (runningSince == 0) runningSince = now;
+    }
+
+    /** Adds the time since {@link #clockOn} to the timer and stops it. */
+    public void clockOff(long now) {
+        tick(now);
+        runningSince = 0;
+    }
+
+    /** Adds the time since the last call to the timer, if it runs. */
+    public void tick(long now) {
+        if (runningSince == 0) return;
+        runMillis += Math.max(0, now - runningSince);
+        runningSince = now;
+    }
+
+    /** The run time so far, in milliseconds. */
+    public long runMillis() {
+        return runMillis;
+    }
+
+    /** "12:34", or "1:02:03" past the hour. */
+    public static String clock(long millis) {
+        long s = millis / 1000;
+        long h = s / 3600;
+        long m = s / 60 % 60;
+        long sec = s % 60;
+        return h > 0 ? String.format(java.util.Locale.ROOT, "%d:%02d:%02d", h, m, sec)
+                : String.format(java.util.Locale.ROOT, "%d:%02d", m, sec);
+    }
+
     public Map<String, Integer> counters() {
         return counters;
     }
@@ -84,12 +131,13 @@ public final class Campaign {
 
     /** "Phase 3/9: blaze rods 4/7". */
     public String statusLine(ToIntFunction<String> have) {
-        return phase.number() + ": " + phase.progress(have);
+        String line = phase.number() + ": " + phase.progress(have, speedrun);
+        return speedrun ? line + " [" + clock(runMillis) + "]" : line;
     }
 
     /** Records the current phase's progress for the save file. */
     public void count(ToIntFunction<String> have) {
-        String progress = phase.progress(have);
+        String progress = phase.progress(have, speedrun);
         int slash = progress.lastIndexOf('/');
         int space = progress.lastIndexOf(' ', slash);
         if (slash > 0 && space >= 0) {
@@ -112,6 +160,8 @@ public final class Campaign {
         json.addProperty("started", started);
         json.addProperty("saved", saved);
         json.addProperty("problem", problem);
+        json.addProperty("speedrun", speedrun);
+        json.addProperty("runMillis", runMillis);
         JsonObject counts = new JsonObject();
         counters.forEach(counts::addProperty);
         json.add("counters", counts);
@@ -128,6 +178,8 @@ public final class Campaign {
         if (phase != null) campaign.phase = phase;
         if (json.has("saved")) campaign.saved = json.get("saved").getAsLong();
         if (json.has("problem")) campaign.problem = json.get("problem").getAsString();
+        if (json.has("speedrun")) campaign.speedrun = json.get("speedrun").getAsBoolean();
+        if (json.has("runMillis")) campaign.runMillis = json.get("runMillis").getAsLong();
         if (json.has("counters")) {
             for (Map.Entry<String, JsonElement> e : json.getAsJsonObject("counters").entrySet()) {
                 campaign.counters.put(e.getKey(), e.getValue().getAsInt());

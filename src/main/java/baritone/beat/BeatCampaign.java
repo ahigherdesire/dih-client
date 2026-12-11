@@ -67,24 +67,53 @@ public final class BeatCampaign extends Behavior {
         Campaign saved = current();
         Phase from = saved == null ? Phase.GEAR : saved.phase();
         InventorySnapshot inv = InventoryReader.snapshot(ctx.player());
-        AcquirePlanner planner = new AcquirePlanner(VanillaKnowledge.get(), WorldView.UNKNOWN, AcquireProcess.options());
-        List<CampaignChain.PhasePlan> chain = CampaignChain.plan(planner, inv, BaritoneWorldView.dimension(ctx.world()), from);
+        boolean speedrun = saved != null && saved.speedrun();
+        return plan(speedrun, saved == null ? "#beat, from the start:" : "#beat, from the saved " + saved.phase().number() + ":", from, inv);
+    }
+
+    /** The speedrun route from the start (or from the saved speedrun's phase). */
+    public String planSpeedrun() {
+        requireWorld();
+        Campaign saved = current();
+        boolean carryOn = saved != null && saved.speedrun();
+        InventorySnapshot inv = InventoryReader.snapshot(ctx.player());
+        return plan(true, carryOn ? "#beat speedrun, from the saved " + saved.phase().number() + ":" : "#beat speedrun, from the start:",
+                carryOn ? saved.phase() : Phase.GEAR, inv);
+    }
+
+    private String plan(boolean speedrun, String header, Phase from, InventorySnapshot inv) {
+        AcquirePlanner planner = new AcquirePlanner(VanillaKnowledge.get(), WorldView.UNKNOWN,
+                speedrun ? AcquireProcess.options().asSpeedrun() : AcquireProcess.options());
+        List<CampaignChain.PhasePlan> chain = CampaignChain.plan(planner, inv, BaritoneWorldView.dimension(ctx.world()), from, speedrun);
         List<String> lines = new java.util.ArrayList<>();
-        lines.add(saved == null ? "#beat, from the start:" : "#beat, from the saved " + saved.phase().number() + ":");
+        lines.add(header);
         lines.addAll(CampaignChain.explain(chain));
         return String.join("\n", lines);
     }
 
     /** Starts beating the game, or carries on with this world's saved campaign. */
     public String start() {
+        return start(false);
+    }
+
+    /**
+     * Starts beating the game, or carries on with this world's saved campaign. {@code speedrun} picks the speedrun
+     * route for a new campaign; a saved one keeps its own route.
+     */
+    public String start(boolean speedrun) {
         requireWorld();
         if (running) return "#beat is already running: " + status();
         Campaign saved = current();
         if (saved == null) {
             campaign = new Campaign(AiBrain.currentWorldKey(), System.currentTimeMillis());
+            campaign.setSpeedrun(speedrun);
             save();
-            say("#beat started. " + campaign.statusLine(have()) + ". #beat plan shows the route, #beat stop stops.");
+            say((speedrun ? "#beat speedrun started. " : "#beat started. ") + campaign.statusLine(have())
+                    + ". #beat plan shows the route, #beat stop stops.");
         } else {
+            if (saved.speedrun() != speedrun && speedrun) {
+                return "This world already has a normal #beat saved. #beat restart speedrun starts a speedrun instead.";
+            }
             campaign = saved;
             say("#beat continues at " + campaign.statusLine(have()) + ".");
         }
@@ -105,6 +134,7 @@ public final class BeatCampaign extends Behavior {
     public String stop() {
         if (!running) return campaign == null ? "#beat isn't running." : "#beat is already stopped at " + campaign.statusLine(have()) + ".";
         running = false;
+        clockOff();
         Goal was = waiting;
         waiting = null;
         AcquireControl acquire = AcquireControl.get();
@@ -117,6 +147,11 @@ public final class BeatCampaign extends Behavior {
 
     /** Forgets this world's campaign and starts over. */
     public String restart() {
+        return restart(false);
+    }
+
+    /** Forgets this world's campaign and starts over, as a speedrun or not. */
+    public String restart(boolean speedrun) {
         requireWorld();
         if (running) stop();
         try {
@@ -125,7 +160,7 @@ public final class BeatCampaign extends Behavior {
             return "Couldn't delete the saved #beat: " + e.getMessage();
         }
         campaign = null;
-        return start();
+        return start(speedrun);
     }
 
     public String status() {
@@ -169,10 +204,12 @@ public final class BeatCampaign extends Behavior {
         });
         AcquireControl acquire = AcquireControl.get();
         if (acquire == null) return pause("#acquire didn't load");
+        Baritone.settings().acquireSpeedrun.value = campaign.speedrun();
+        campaign.clockOn(System.currentTimeMillis());
         for (int guard = 0; ; guard++) {
             if (guard > Phase.values().length + Phase.GEAR_PIECES.size()) return pause("the phases keep saying they're done");
             Phase phase = campaign.phase();
-            List<Goal> goals = phase.goals(have());
+            List<Goal> goals = phase.goals(have(), campaign.speedrun());
             if (goals.isEmpty()) {
                 if (!advance()) return "#beat is done.";
                 continue;
@@ -204,10 +241,12 @@ public final class BeatCampaign extends Behavior {
         campaign.count(have());
         if (!campaign.next()) {
             running = false;
+            clockOff();
             waiting = null;
             outcome = JobStatus.done("the dragon is dead");
             save();
-            say("#beat: the game is beaten.");
+            say(campaign.speedrun() ? "#beat: the game is beaten in " + Campaign.clock(campaign.runMillis()) + "."
+                    : "#beat: the game is beaten.");
             return false;
         }
         save();
@@ -222,6 +261,7 @@ public final class BeatCampaign extends Behavior {
     /** @param show whether to repeat the reason in chat (not when #acquire just printed it) */
     private String pause(String why, boolean show) {
         running = false;
+        clockOff();
         waiting = null;
         String reason = why == null || why.isBlank() ? "it stopped" : why;
         campaign.setProblem(reason);
@@ -249,7 +289,7 @@ public final class BeatCampaign extends Behavior {
                 Goal done = waiting;
                 waiting = null;
                 // An item phase is done when its items are held; a place (or the dragon) when its goal finished.
-                boolean phaseDone = phase.goals(have()).isEmpty() || !(done instanceof Goal.ItemGoal);
+                boolean phaseDone = phase.goals(have(), campaign.speedrun()).isEmpty() || !(done instanceof Goal.ItemGoal);
                 if (phaseDone && !advance()) return;
                 runPhase();
             }
@@ -262,6 +302,7 @@ public final class BeatCampaign extends Behavior {
     @Override
     public void onTick(TickEvent event) {
         if (event.getType() != TickEvent.Type.IN || !running) return;
+        campaign.tick(System.currentTimeMillis());
         if (++ticks - savedAt >= SAVE_EVERY_TICKS) {
             campaign.count(have());
             save();
@@ -290,6 +331,12 @@ public final class BeatCampaign extends Behavior {
         } catch (IOException e) {
             System.err.println("[DIH] could not save the #beat campaign: " + e);
         }
+    }
+
+    /** Stops the run timer and the speedrun planning that only a running speedrun should have on. */
+    private void clockOff() {
+        if (campaign != null) campaign.clockOff(System.currentTimeMillis());
+        Baritone.settings().acquireSpeedrun.value = false;
     }
 
     private ToIntFunction<String> have() {

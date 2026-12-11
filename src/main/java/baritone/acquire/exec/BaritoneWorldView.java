@@ -41,6 +41,8 @@ public final class BaritoneWorldView implements WorldView {
         };
     }
 
+    /** An end portal frame this close (blocks) means the player is at the stronghold's portal room. */
+    public static final double STRONGHOLD_REACH = 12;
     /** Nether bricks within this many chunks mean a fortress is here. */
     private static final int FORTRESS_CHUNKS = 3;
     /** More than a few stray blocks: a fortress's bridges and halls have thousands. */
@@ -49,6 +51,9 @@ public final class BaritoneWorldView implements WorldView {
     /** Where the player is for the planner: the dimension, or {@link Location#FORTRESS} in the Nether among nether bricks. */
     public static Location here(IPlayerContext ctx) {
         Location dimension = dimension(ctx.world());
+        if (dimension == Location.OVERWORLD && ctx.player() != null) {
+            return EndPortalRoom.nearestFrame(ctx, STRONGHOLD_REACH) != null ? Location.STRONGHOLD : dimension;
+        }
         if (dimension != Location.NETHER || ctx.player() == null) return dimension;
         int bricks = BaritoneAPI.getProvider().getWorldScanner().scanChunkRadius(
                 ctx, new BlockOptionalMetaLookup(Blocks.NETHER_BRICKS), FORTRESS_BRICKS, -1, FORTRESS_CHUNKS).size();

@@ -1304,9 +1304,19 @@ stronghold, the End and the dragon. Progress is saved per world.
 | `#beat status` | The phase and its progress. |
 | `#beat stop` | Stop. The run stays saved. |
 | `#beat restart` | Forget the saved run and start over. |
+| `#beat speedrun` | Start a speedrun, or carry on with this world's saved one. |
+| `#beat speedrun plan` | Print every phase and step of the speedrun route first. |
+| `#beat restart speedrun` | Forget the saved run and start a speedrun. |
 
-Phases that aren't finished yet, like going through portals, finding structures and the dragon fight, stop the run with
-a message saying so.
+The stronghold is found from the world: in singleplayer the integrated server gives the portal room itself; on a server
+it needs the seed (`#seedinput`). At the portal room it puts an eye in every empty frame and jumps in. In the End it
+waits by the exit portal, out of the dragon breath, and fights the dragon each time it perches.
+
+A speedrun takes the route speedrunners do: 5 beds first instead of armour, a stone sword for the Nether, 6 blaze rods
+and 12 pearls instead of 7 and 16, and 32 blocks for the End. It blows the dragon up with beds while it perches. Each
+blast is worked out first with the game's own explosion maths, and a bed is only set off when you would keep at least
+3 hearts (armour not counted). With no beds left, or no safe spot for one, it hits the dragon's head with the sword.
+The status line shows the run timer, which only counts while the run goes.
 
 #### #parkour
 

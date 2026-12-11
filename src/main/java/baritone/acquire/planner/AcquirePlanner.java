@@ -167,6 +167,19 @@ public final class AcquirePlanner {
             gear(1, "bow"),
             gear(64, "arrow"),
             gear(64, "cobblestone", "cobbled_deepslate", "netherrack", "blackstone"));
+    /** The speedrun's Nether checkpoint: a sword for the blazes, nothing else. */
+    private static final List<Gear> SPEEDRUN_NETHER_GEAR = List.of(
+            gear(1, "stone_sword", "iron_sword", "diamond_sword", "netherite_sword"));
+    /**
+     * The speedrun's End checkpoint: beds to blow the dragon up with while it perches, and blocks to bridge to the
+     * island and to hide behind. Beds of any one colour.
+     */
+    public static final int SPEEDRUN_BEDS = 5;
+    private static final List<Gear> SPEEDRUN_END_GEAR = List.of(
+            gear(SPEEDRUN_BEDS, "white_bed", "black_bed", "brown_bed", "gray_bed", "light_gray_bed", "red_bed",
+                    "orange_bed", "yellow_bed", "lime_bed", "green_bed", "cyan_bed", "light_blue_bed", "blue_bed",
+                    "purple_bed", "magenta_bed", "pink_bed"),
+            gear(32, "cobblestone", "cobbled_deepslate", "netherrack", "blackstone"));
 
     private static Gear gear(int count, String... names) {
         List<String> ids = new ArrayList<>();
@@ -611,7 +624,10 @@ public final class AcquirePlanner {
             }
             if (cast) s.addCost(CAST_PORTAL_TICKS);
             // Gear last, so it is fresh for the trip (and the End gear comes after the Nether, as the phases go).
-            if (!checkpoint(s, to == Location.NETHER ? NETHER_GEAR : END_GEAR, to.label())) return false;
+            List<Gear> gear = to == Location.NETHER
+                    ? (options.speedrun() ? SPEEDRUN_NETHER_GEAR : NETHER_GEAR)
+                    : (options.speedrun() ? SPEEDRUN_END_GEAR : END_GEAR);
+            if (!checkpoint(s, gear, to.label())) return false;
             int digs = (cast ? CAST_DIGS : 0) + (to == Location.NETHER && options.gearCheckpoints() ? NETHER_DIGS : 0);
             if (!budgetTool(s, PICKAXE, digs)) return s.fail("can't reach " + to.label() + ": no pickaxe to dig with");
             s.portalReady.put(to, kit);

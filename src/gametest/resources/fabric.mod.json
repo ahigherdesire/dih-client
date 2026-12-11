@@ -41,6 +41,7 @@
       "dihclient.ai.AiPanelGameTest",
       "baritone.beat.BeatGameTest",
       "baritone.beat.BeatHomeGameTest",
+      "baritone.beat.SpeedrunEndGameTest",
       "baritone.guardian.AcquireRealWorldGameTest",
       "baritone.parkour.ParkourTraceGameTest",
       "baritone.parkour.ParkourJumpGameTest",

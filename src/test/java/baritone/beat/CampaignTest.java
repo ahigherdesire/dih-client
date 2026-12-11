@@ -107,4 +107,38 @@ final class CampaignTest {
         Files.writeString(store.file("sp-broken"), "{ not json");
         assertTrue(store.load("sp-broken").isEmpty());
     }
+
+    @Test
+    void theSpeedrunSkipsTheGearAndWantsFewerRodsAndPearls() {
+        assertEquals(List.of(new Goal.ItemGoal("minecraft:white_bed", 5)), Phase.GEAR.goals(have(Map.of()), true));
+        assertEquals(List.of(), Phase.GEAR.goals(have(Map.of("minecraft:red_bed", 5)), true));
+        assertEquals(List.of(new Goal.ItemGoal("minecraft:blaze_rod", Phase.SPEEDRUN_BLAZE_RODS)),
+                Phase.BLAZE_RODS.goals(have(Map.of()), true));
+        assertEquals(List.of(new Goal.ItemGoal("minecraft:ender_pearl", Phase.SPEEDRUN_PEARLS)),
+                Phase.PEARLS.goals(have(Map.of()), true));
+        // 12 pearls end the speedrun's pearl phase but not the normal one's.
+        assertEquals(List.of(), Phase.PEARLS.goals(have(Map.of("minecraft:ender_pearl", 12)), true));
+        assertFalse(Phase.PEARLS.goals(have(Map.of("minecraft:ender_pearl", 12)), false).isEmpty());
+        assertEquals("blaze rods 3/6", Phase.BLAZE_RODS.progress(have(Map.of("minecraft:blaze_rod", 3)), true));
+    }
+
+    @Test
+    void theSpeedrunTimerOnlyRunsWhileTheRunDoes(@TempDir Path dir) throws IOException {
+        Campaign campaign = new Campaign("sp-speed", 1);
+        campaign.setSpeedrun(true);
+        campaign.clockOn(1_000);
+        campaign.tick(61_000);
+        campaign.clockOff(62_500);
+        // Stopped: time passing doesn't count.
+        campaign.tick(500_000);
+        assertEquals(61_500, campaign.runMillis());
+        assertEquals("Phase 1/9: beds 0/5 [1:01]", campaign.statusLine(have(Map.of())));
+        assertEquals("1:02:03", Campaign.clock(3_723_000));
+
+        CampaignStore store = new CampaignStore(dir);
+        store.save(campaign, 2);
+        Campaign loaded = store.load("sp-speed").orElseThrow();
+        assertTrue(loaded.speedrun());
+        assertEquals(61_500, loaded.runMillis());
+    }
 }

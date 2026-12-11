@@ -27,6 +27,13 @@ public enum Phase {
     /** Pearls to get: 12 for the eyes, and 4 spare for eyes that break when thrown to find the stronghold. */
     public static final int PEARLS_WANTED = 16;
     public static final int EYES_WANTED = 12;
+    /** The speedrun's blaze rods: 6 make exactly the 12 powder 12 eyes need. */
+    public static final int SPEEDRUN_BLAZE_RODS = 6;
+    /** The speedrun's pearls: the stronghold comes from the seed, so no eye is thrown and none breaks. */
+    public static final int SPEEDRUN_PEARLS = 12;
+    /** The speedrun's first phase: beds for the dragon, from the sheep around spawn, instead of armour. */
+    public static final String SPEEDRUN_BED = "minecraft:white_bed";
+    public static final int SPEEDRUN_BEDS = baritone.acquire.planner.AcquirePlanner.SPEEDRUN_BEDS;
 
     /** The Nether gear: each piece is any one of its ids; the first is the one to make. */
     public static final List<List<String>> GEAR_PIECES = List.of(
@@ -61,6 +68,29 @@ public enum Phase {
      * goal. Empty when an item phase is already met (the location phases always have their goal).
      */
     public List<Goal> goals(ToIntFunction<String> have) {
+        return goals(have, false);
+    }
+
+    /**
+     * {@link #goals(ToIntFunction)} for the normal route or the speedrun one, which skips the gear phase (the Nether
+     * checkpoint gets a sword instead) and wants fewer rods and pearls.
+     */
+    public List<Goal> goals(ToIntFunction<String> have, boolean speedrun) {
+        if (speedrun) {
+            switch (this) {
+                case GEAR -> {
+                    return beds(have) >= SPEEDRUN_BEDS ? List.of() : List.of(new Goal.ItemGoal(SPEEDRUN_BED, SPEEDRUN_BEDS));
+                }
+                case BLAZE_RODS -> {
+                    return item("minecraft:blaze_rod", SPEEDRUN_BLAZE_RODS, have);
+                }
+                case PEARLS -> {
+                    return item("minecraft:ender_pearl", SPEEDRUN_PEARLS, have);
+                }
+                default -> {
+                }
+            }
+        }
         return switch (this) {
             case GEAR -> GEAR_PIECES.stream().filter(piece -> held(piece, have) == null)
                     .map(piece -> (Goal) new Goal.ItemGoal(piece.get(0), 1)).toList();
@@ -77,6 +107,25 @@ public enum Phase {
 
     /** "blaze rods 4/7", "gear 3/6", or just the label for a place. */
     public String progress(ToIntFunction<String> have) {
+        return progress(have, false);
+    }
+
+    public String progress(ToIntFunction<String> have, boolean speedrun) {
+        if (speedrun) {
+            switch (this) {
+                case GEAR -> {
+                    return "beds " + Math.min(beds(have), SPEEDRUN_BEDS) + "/" + SPEEDRUN_BEDS;
+                }
+                case BLAZE_RODS -> {
+                    return label + " " + Math.min(have.applyAsInt("minecraft:blaze_rod"), SPEEDRUN_BLAZE_RODS) + "/" + SPEEDRUN_BLAZE_RODS;
+                }
+                case PEARLS -> {
+                    return label + " " + Math.min(have.applyAsInt("minecraft:ender_pearl"), SPEEDRUN_PEARLS) + "/" + SPEEDRUN_PEARLS;
+                }
+                default -> {
+                }
+            }
+        }
         return switch (this) {
             case GEAR -> label + " " + GEAR_PIECES.stream().filter(piece -> held(piece, have) != null).count() + "/" + GEAR_PIECES.size();
             case BLAZE_RODS -> label + " " + Math.min(have.applyAsInt("minecraft:blaze_rod"), BLAZE_RODS_WANTED) + "/" + BLAZE_RODS_WANTED;
@@ -89,6 +138,16 @@ public enum Phase {
     public static Phase byId(String id) {
         for (Phase phase : values()) if (phase.id().equalsIgnoreCase(id == null ? "" : id.trim())) return phase;
         return null;
+    }
+
+    /** Beds held, of the colour with the most. */
+    private static int beds(ToIntFunction<String> have) {
+        int most = 0;
+        for (String colour : List.of("white", "black", "brown", "gray", "light_gray", "red", "orange", "yellow", "lime",
+                "green", "cyan", "light_blue", "blue", "purple", "magenta", "pink")) {
+            most = Math.max(most, have.applyAsInt("minecraft:" + colour + "_bed"));
+        }
+        return most;
     }
 
     private static List<Goal> item(String id, int count, ToIntFunction<String> have) {

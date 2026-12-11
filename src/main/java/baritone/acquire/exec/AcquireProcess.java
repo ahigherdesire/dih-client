@@ -335,8 +335,9 @@ public final class AcquireProcess extends BaritoneProcessHelper implements Acqui
     /** The planner options from the Baritone settings. */
     public static PlannerOptions options() {
         Settings s = Baritone.settings();
-        return new PlannerOptions(s.acquirePlaceStations.value, s.acquireKillMobs.value,
+        PlannerOptions options = new PlannerOptions(s.acquirePlaceStations.value, s.acquireKillMobs.value,
                 PlannerOptions.DEFAULT.maxDepth(), PlannerOptions.DEFAULT.maxSteps(), s.acquireGearUp.value);
+        return s.acquireSpeedrun.value ? options.asSpeedrun() : options;
     }
 
     // ---------------------------------------------------------------- IBaritoneProcess
@@ -501,9 +502,9 @@ public final class AcquireProcess extends BaritoneProcessHelper implements Acqui
             case Step.Barter barter -> new BarterRunner(exec, barter);
             case Step.PlaceStation station -> new StationRunner(exec, station);
             case Step.RetrieveStation station -> new RetrieveStationRunner(exec, station);
-            case Step.Travel travel -> new TravelRunner(exec, travel);
+            case Step.Travel travel -> EndTravelRunner.supports(travel) ? new EndTravelRunner(exec, travel) : new TravelRunner(exec, travel);
             case Step.Locate locate -> new LocateRunner(exec, locate);
-            case Step.SlayDragon dragon -> throw new IllegalStateException("no runner for " + step.describe());
+            case Step.SlayDragon dragon -> new DragonRunner(exec);
             case Step.CollectEgg egg -> throw new IllegalStateException("no runner for " + step.describe());
         };
     }

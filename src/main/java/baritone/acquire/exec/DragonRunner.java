@@ -1,0 +1,807 @@
+package baritone.acquire.exec;
+
+import baritone.api.pathing.goals.GoalBlock;
+import baritone.api.pathing.goals.GoalNear;
+import baritone.api.pathing.goals.GoalRunAway;
+import baritone.api.pathing.goals.GoalXZ;
+import dihclient.util.DihEntities;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.util.Mth;
+import net.minecraft.world.Difficulty;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.AreaEffectCloud;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
+import net.minecraft.world.entity.boss.enderdragon.EnderDragonPart;
+import net.minecraft.world.entity.monster.EnderMan;
+import net.minecraft.world.item.BedItem;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.BedBlock;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import baritone.api.utils.Rotation;
+import baritone.api.utils.RotationUtils;
+import baritone.combat.CombatRunner;
+
+import java.util.List;
+import java.util.Set;
+
+/**
+ * {@link baritone.acquire.model.Step.SlayDragon}: kill the ender dragon. It waits by the exit portal, out of the
+ * dragon breath, until the dragon perches there. Then, with beds, it blows the dragon up the way speedrunners do:
+ * a bed placed under the dragon's head and clicked, from a hole in the ground that the blast mostly goes over. Every
+ * blast is worked out first with the game's own explosion maths (distance and how much of the player the blast can
+ * see) and only set off if the player keeps a margin of health. With no beds, or no safe spot for one, it hits the
+ * dragon's head with its sword instead. Done once the dragon is dying.
+ *
+ * <p>The End is full of endermen, and looking one in the eyes (which looking straight ahead while walking does, from
+ * far off) sets it on the player. So the view stays pitched down except to look at the dragon, and never along a line
+ * that passes an enderman's eyes. An enderman that gets angry anyway is fought off first.
+ */
+final class DragonRunner extends RunnerBase {
+
+    private enum State { TO_ISLAND, POST, DIG, WAIT }
+
+    /** Where to wait, as a distance from the exit portal's middle. */
+    private static final int POST_DISTANCE = 8;
+    /** Bed explosions: power 5 in the End, reaching twice that. */
+    static final float BED_POWER = 5;
+    /** Health (half hearts) to keep after a blast, the worst case: 3 hearts, and one more for the fire it starts. */
+    private static final float BLAST_MARGIN = 8;
+    /** A bed further than this from the dragon's head hardly hurts it. */
+    private static final double BED_TO_HEAD = 4.5;
+    /** Dragon breath this close gets walked away from. */
+    private static final double BREATH_DISTANCE = 4;
+    /** A dragon fireball this close and flying at the player gets dodged. */
+    private static final double FIREBALL_DISTANCE = 40;
+    /** How far to get from where a fireball was aimed. */
+    private static final int DODGE_DISTANCE = 8;
+    /** The fight is given up on if the dragon can't be seen for this long. */
+    private static final int LOST_TICKS = 1200;
+    /** Pitch (degrees down) to walk and wait with, so no enderman's eyes are in view. */
+    private static final float SAFE_PITCH = 60;
+    /** An angry enderman this close is fought before anything else (further off, it is let come). */
+    private static final double ENDERMAN_FIGHT = 8;
+    /** How wide a margin round the game's stare cone a look keeps from any enderman's eyes. */
+    private static final double STARE_MARGIN = 4;
+    private static final int DIG_TICKS = 200;
+    /** Blocks to keep from the head of a dragon that isn't perched. */
+    private static final double HEAD_CLEAR = 7;
+    /** Below this health the sword waits: the dragon bites and breathes at whoever stands by its head. */
+    private static final float SWORD_HEALTH = 12;
+
+    private State state = State.TO_ISLAND;
+    private BlockPos podium;
+    /** The side of the portal to wait on; moves round when dragon breath lies on the spot. */
+    private Direction side = Direction.SOUTH;
+    private int postFails;
+    /** Where the player waits, on the ground by the portal. */
+    private BlockPos stand;
+    /**
+     * The one-deep hole beside {@link #stand}, toward the portal: the feet position in it. The player steps in while
+     * the dragon perches, so a bed blast at ground level mostly goes over its head; it waits outside, where it can
+     * dodge.
+     */
+    private BlockPos hole;
+    private boolean holeDug;
+    /** A bed placed this perch, waiting to be clicked: its foot. */
+    private BlockPos bed;
+    private int bedTicks;
+    private int lost;
+    private int beds;
+    private int hits;
+    private int digTicks;
+    private boolean breaking;
+    private boolean fightingEnderman;
+    /** Where a fireball was aimed, while dodging it. */
+    private BlockPos dodgeFrom;
+    private int dodgeTicks;
+    private int ticks;
+    /** Why the last perch had no bed, for the trace. */
+    private String noBed = "";
+    /** The last blast's predicted damage and the health before it, for the trace; NaN when none is pending. */
+    private float predicted = Float.NaN;
+    private float healthBefore;
+    private int sinceBlast;
+    private boolean sneaking;
+    /** What the last tick did, for the trace. */
+    private String doing = "";
+
+    /** A trace of the fight every second on standard out, for the game tests: {@code -Ddih.dragon.trace=true}. */
+    private static boolean trace() {
+        return Boolean.getBoolean("dih.dragon.trace");
+    }
+
+    DragonRunner(ExecContext x) {
+        super(x);
+    }
+
+    @Override
+    public Result tick(boolean calcFailed, boolean safeToCancel) {
+        Level level = ctx.world();
+        LocalPlayer player = ctx.player();
+        EnderDragon dragon = dragon(level);
+        if (++ticks % 20 == 0 && trace()) trace(dragon, player);
+        if (dragon != null && (dragon.dragonDeathTime > 0 || !dragon.isAlive())) return finish("The dragon is dead.");
+        if (podium == null) podium = podium(level);
+        if (dragon == null && podium != null && level.getBlockState(podium.offset(1, 0, 1)).is(Blocks.END_PORTAL)) {
+            return finish("The exit portal is open: the dragon is dead.");
+        }
+        if (dragon == null) {
+            if (++lost > LOST_TICKS) return Result.failed("no ender dragon in sight for a minute");
+        } else {
+            lost = 0;
+        }
+
+        // An enderman set on us: fight it off before anything else.
+        EnderMan angry = angryEnderman(level, player);
+        CombatRunner combat = CombatRunner.of(x.baritone);
+        if (angry != null) {
+            fightingEnderman = true;
+            bed = null;
+            stopBreaking();
+            doing = "enderman";
+            baritone.api.pathing.goals.Goal goal = combat.tick(angry);
+            return goal == null ? Result.pause() : follow(goal);
+        }
+        if (fightingEnderman) {
+            combat.release();
+            fightingEnderman = false;
+        }
+
+        if (!Float.isNaN(predicted) && ++sinceBlast == 10) {
+            if (trace()) System.out.println("[DragonRunner] blast: predicted " + Math.round(predicted) + ", took "
+                    + Math.round(healthBefore - health(player)));
+            predicted = Float.NaN;
+        }
+
+        // Standing in fire (a bed blast sets the ground alight): out of it, away from every burning block near.
+        BlockPos fire = fireTouching(level, player);
+        if (fire != null) {
+            bed = null;
+            unsneak();
+            stopBreaking();
+            lookDown(player);
+            doing = "fire at " + fire.toShortString();
+            return walk(new GoalRunAway(4, fire));
+        }
+
+        // Dragon breath on the ground: walk out of it first.
+        AreaEffectCloud breath = breathNear(level, player);
+        if (breath != null) {
+            bed = null;
+            unsneak();
+            stopBreaking();
+            lookDown(player);
+            doing = "breath at " + breath.blockPosition().toShortString() + " r" + Math.round(breath.getRadius());
+            return walk(escape(breath, player));
+        }
+        // A dragon that isn't perched hurts what its head and wings touch: never stand near it then.
+        if (dragon != null && !perched(dragon) && dragon.head.distanceToSqr(player) < HEAD_CLEAR * HEAD_CLEAR) {
+            bed = null;
+            unsneak();
+            stopBreaking();
+            lookDown(player);
+            doing = "clear of the head";
+            return walk(new GoalRunAway(HEAD_CLEAR + 2, dragon.head.blockPosition()));
+        }
+
+        // A fireball on its way: it was aimed where the player stands, so get away from there.
+        if (dodgeTicks > 0) {
+            dodgeTicks--;
+            doing = "dodge";
+            lookDown(player);
+            return walk(new GoalRunAway(DODGE_DISTANCE, dodgeFrom));
+        }
+        if (fireballIncoming(level, player)) {
+            unsneak();
+            dodgeFrom = ctx.playerFeet();
+            dodgeTicks = 60;
+            bed = null;
+            stopBreaking();
+            lookDown(player);
+            return walk(new GoalRunAway(DODGE_DISTANCE, dodgeFrom));
+        }
+
+        switch (state) {
+            case TO_ISLAND -> {
+                BlockPos feet = ctx.playerFeet();
+                if (podium == null || feet.distSqr(new BlockPos(0, feet.getY(), 0)) > 48 * 48) {
+                    if (calcFailed) return Result.failed("no way to the main End island from " + feet.toShortString());
+                    lookDown(player);
+                    return walk(new GoalXZ(0, POST_DISTANCE));
+                }
+                state = State.POST;
+                return Result.pause();
+            }
+            case POST -> {
+                BlockPos target = podium.relative(side, POST_DISTANCE);
+                BlockPos feet = ctx.playerFeet();
+                double dx = feet.getX() - target.getX();
+                double dz = feet.getZ() - target.getZ();
+                if (dx * dx + dz * dz <= 2.5 * 2.5 && player.onGround()) {
+                    stand = feet;
+                    hole = holeBeside(level, stand);
+                    holeDug = hole != null && level.getBlockState(hole).isAir();
+                    boolean dig = hasBed() && hole != null && !holeDug
+                            && x.hasTool(new baritone.acquire.model.ToolReq("pickaxe", 1, true));
+                    state = dig ? State.DIG : State.WAIT;
+                    digTicks = 0;
+                    return Result.pause();
+                }
+                if (perched(dragon)) return fight(dragon, player);
+                if (calcFailed) {
+                    // No way there just now (breath, a crater, the dragon in the way): try the next side.
+                    if (++postFails > 8) return Result.failed("no way to the ground by the exit portal at " + target.toShortString());
+                    side = side.getClockWise();
+                    return Result.pause();
+                }
+                lookDown(player);
+                return walk(new GoalXZ(target.getX(), target.getZ()));
+            }
+            case DIG -> {
+                if (level.getBlockState(hole).isAir()) {
+                    stopBreaking();
+                    holeDug = true;
+                    state = State.WAIT;
+                    return Result.pause();
+                }
+                if (++digTicks > DIG_TICKS) {
+                    stopBreaking();
+                    hole = null;
+                    state = State.WAIT;
+                    return Result.pause();
+                }
+                return dig(hole);
+            }
+            case WAIT -> {
+                BlockPos feet = ctx.playerFeet();
+                boolean inHole = hole != null && feet.equals(hole);
+                // Baritone fills gaps it walks over: a hole that got filled is dug again before the next perch.
+                if (holeDug && !inHole && !level.getBlockState(hole).isAir()) holeDug = false;
+                // Dragon breath lying on the spot (a fireball aimed at it): wait on another side of the portal.
+                if (breathOn(level, stand) || (hole != null && breathOn(level, hole))) {
+                    side = side.getClockWise();
+                    stand = null;
+                    hole = null;
+                    holeDug = false;
+                    bed = null;
+                    unsneak();
+                    state = State.POST;
+                    doing = "new side " + side;
+                    return Result.pause();
+                }
+                if (perched(dragon)) {
+                    // The head is round the other side: move the stand and hole to that side.
+                    if (hasBed() && bed == null && hole != null
+                            && Vec3.atCenterOf(hole).distanceTo(dragon.head.position()) > BED_TO_HEAD + 3.5) {
+                        Direction toward = Direction.getApproximateNearest(dragon.head.getX() - podium.getX(), 0,
+                                dragon.head.getZ() - podium.getZ());
+                        if (toward.getAxis().isHorizontal() && toward != side) {
+                            side = toward;
+                            stand = null;
+                            hole = null;
+                            holeDug = false;
+                            unsneak();
+                            state = State.POST;
+                            doing = "to the head's side " + side;
+                            return Result.pause();
+                        }
+                    }
+                    // Into the hole for the beds; the sword is used from the ground.
+                    if (hasBed() && holeDug && !inHole && bed == null) {
+                        doing = "to hole";
+                        lookDown(player);
+                        if (calcFailed) holeDug = false;
+                        return walk(new GoalBlock(hole));
+                    }
+                    doing = "fight";
+                    return fight(dragon, player);
+                }
+                doing = "wait";
+                bed = null;
+                unsneak();
+                if (!feet.equals(stand)) {
+                    // Out of the hole, or back from the sword or a dodge: to the stand again.
+                    lookDown(player);
+                    if (calcFailed) {
+                        state = State.POST;
+                        return Result.pause();
+                    }
+                    return walk(new GoalBlock(stand));
+                }
+                if (hole != null && !holeDug && hasBed()) {
+                    state = State.DIG;
+                    digTicks = 0;
+                    return Result.pause();
+                }
+                if (dragon != null) safeLook(dragon.getBoundingBox().getCenter(), player);
+                else lookDown(player);
+                return Result.pause();
+            }
+        }
+        return Result.pause();
+    }
+
+    /** The feet spot of a one-deep hole beside {@code stand}, toward the portal (or to a side); null if none fits. */
+    private BlockPos holeBeside(Level level, BlockPos stand) {
+        Direction toPortal = Direction.getApproximateNearest(podium.getX() - stand.getX(), 0, podium.getZ() - stand.getZ());
+        for (Direction d : List.of(toPortal, toPortal.getClockWise(), toPortal.getCounterClockWise())) {
+            BlockPos column = stand.relative(d);
+            BlockPos feet = column.below();
+            // Open above, one block to dig, a floor under it.
+            if (!level.getBlockState(column).isAir() || !level.getBlockState(column.above()).isAir()) continue;
+            if (!level.getBlockState(feet).isAir() && !level.getBlockState(feet).is(Blocks.END_STONE)) continue;
+            if (!level.getBlockState(feet.below()).isFaceSturdy(level, feet.below(), Direction.UP)) continue;
+            return feet;
+        }
+        return null;
+    }
+
+    /** One tick of breaking {@code pos} with the pickaxe, from where the player stands. */
+    private Result dig(BlockPos pos) {
+        var rotation = x.reachable(pos);
+        if (rotation.isEmpty()) {
+            stopBreaking();
+            // Out of reach: back to the stand beside it first.
+            if (!ctx.playerFeet().equals(stand)) return walk(new GoalBlock(stand));
+            hole = null;
+            state = State.WAIT;
+            return Result.pause();
+        }
+        x.look(rotation.get(), true);
+        var trace = baritone.api.utils.RayTraceUtils.rayTraceTowards(ctx.player(), rotation.get(), x.reach());
+        if (!(trace instanceof BlockHitResult hit) || !hit.getBlockPos().equals(pos)) return Result.pause();
+        int slot = InventoryOps.toHotbar(ctx, stack -> stack.getItem().toString().endsWith("_pickaxe"));
+        if (slot >= 0) ctx.player().getInventory().setSelectedSlot(slot);
+        if (!breaking) {
+            ctx.playerController().clickBlock(pos, hit.getDirection());
+            breaking = true;
+        } else {
+            ctx.playerController().onPlayerDamageBlock(pos, hit.getDirection());
+        }
+        DihEntities.swing(ctx.player(), InteractionHand.MAIN_HAND);
+        return Result.pause();
+    }
+
+    private void stopBreaking() {
+        if (!breaking) return;
+        ctx.playerController().resetBlockRemoving();
+        breaking = false;
+    }
+
+    /**
+     * A spot straight away from the cloud's middle, past the furthest it grows (a fireball's cloud spreads to 7
+     * blocks) with room to spare: a fixed spot, so the walk doesn't stop at the cloud's edge as it spreads.
+     */
+    private static GoalXZ escape(AreaEffectCloud cloud, LocalPlayer player) {
+        double dx = player.getX() - cloud.getX();
+        double dz = player.getZ() - cloud.getZ();
+        double length = Math.sqrt(dx * dx + dz * dz);
+        if (length < 0.5) {
+            dx = 1;
+            dz = 0;
+            length = 1;
+        }
+        double away = Math.max(7, cloud.getRadius()) + BREATH_DISTANCE + 3;
+        return new GoalXZ((int) Math.round(cloud.getX() + dx / length * away), (int) Math.round(cloud.getZ() + dz / length * away));
+    }
+
+    /** A dragon fireball within {@link #FIREBALL_DISTANCE}, flying at the player. */
+    private static boolean fireballIncoming(Level level, LocalPlayer player) {
+        for (Entity e : level.getEntitiesOfClass(net.minecraft.world.entity.projectile.hurtingprojectile.DragonFireball.class,
+                player.getBoundingBox().inflate(FIREBALL_DISTANCE))) {
+            Vec3 velocity = e.getDeltaMovement();
+            Vec3 toPlayer = player.position().subtract(e.position());
+            if (velocity.lengthSqr() < 1e-6 || toPlayer.lengthSqr() < 1e-6) return true;
+            if (velocity.normalize().dot(toPlayer.normalize()) > 0.8) return true;
+        }
+        return false;
+    }
+
+    /** One tick of the perch: a bed if one is safe, else the sword (out of the way while it breathes fire). */
+    private Result fight(EnderDragon dragon, LocalPlayer player) {
+        EnderDragonPart head = dragon.head;
+        boolean inHole = hole != null && ctx.playerFeet().equals(hole);
+        if (hasBed() && (inHole || !holeDug)) {
+            // Crouched in the hole the blast sees less of the player; settle before any bed goes off.
+            if (inHole && emptyHandSlot(player) >= 0) sneak();
+            boolean still = player.onGround() && player.getDeltaMovement().horizontalDistanceSqr() < 1e-4
+                    && (!sneaking || player.isCrouching());
+            if (!still) return Result.pause();
+            if (bed != null) return detonate(dragon, player);
+            BedSpot spot = bestBedSpot(player, head);
+            if (spot != null) return placeBed(spot, player);
+            // Beds left but none safe from here: stay down and wait for the head to come round, rather than the sword.
+            if (inHole) {
+                if (dragon != null) safeLook(head.getBoundingBox().getCenter(), player);
+                return Result.pause();
+            }
+        }
+        unsneak();
+        if (breathing(dragon)) {
+            // The breath pours out in front of the head: keep clear of it until the dragon stops.
+            BlockPos mouth = BlockPos.containing(head.getX(), ctx.playerFeet().getY(), head.getZ());
+            if (mouth.distSqr(ctx.playerFeet()) < 10 * 10) {
+                lookDown(player);
+                return walk(new GoalRunAway(10, mouth));
+            }
+            if (dragon != null) safeLook(head.getBoundingBox().getCenter(), player);
+            return Result.pause();
+        }
+        return strike(head, player);
+    }
+
+    /** A hotbar slot with nothing in it, when the offhand is empty too; else -1. */
+    private static int emptyHandSlot(LocalPlayer player) {
+        if (!player.getOffhandItem().isEmpty()) return -1;
+        for (int i = 0; i < 9; i++) if (player.getInventory().getItem(i).isEmpty()) return i;
+        return -1;
+    }
+
+    private void sneak() {
+        x.baritone.getInputOverrideHandler().setInputForceState(baritone.api.utils.input.Input.SNEAK, true);
+        sneaking = true;
+    }
+
+    private void unsneak() {
+        if (!sneaking) return;
+        x.baritone.getInputOverrideHandler().setInputForceState(baritone.api.utils.input.Input.SNEAK, false);
+        sneaking = false;
+    }
+
+    private static boolean breathing(EnderDragon dragon) {
+        var phase = dragon.getPhaseManager().getCurrentPhase().getPhase();
+        return phase == net.minecraft.world.entity.boss.enderdragon.phases.EnderDragonPhase.SITTING_FLAMING;
+    }
+
+    private void trace(EnderDragon dragon, LocalPlayer player) {
+        String phase = dragon == null ? "none" : dragon.getPhaseManager().getCurrentPhase().getPhase().toString();
+        String head = dragon == null ? "-" : String.format("%.1f %.1f %.1f (%.1f away)", dragon.head.getX(), dragon.head.getY(),
+                dragon.head.getZ(), Math.sqrt(dragon.head.distanceToSqr(player)));
+        System.out.println("[DragonRunner] " + state + " (" + doing + ") feet " + ctx.playerFeet().toShortString()
+                + (stand == null ? "" : " stand " + stand.toShortString()) + (hole == null ? "" : " hole " + hole.toShortString()
+                + (holeDug ? " dug" : "")) + " health "
+                + Math.round(health(player)) + " dragon " + phase + " " + (dragon == null ? "" : Math.round(dragon.getHealth()))
+                + " head " + head + " beds " + beds + " hits " + hits + (noBed.isEmpty() ? "" : " nobed: " + noBed));
+    }
+
+    /** Swings at the dragon's head when in reach and the sword is ready; walks under it otherwise. */
+    private Result strike(EnderDragonPart head, LocalPlayer player) {
+        if (health(player) < SWORD_HEALTH) {
+            // Too hurt to stand by the head: keep off and let the health come back (food, regeneration).
+            doing = "healing";
+            if (head.distanceToSqr(player) < 10 * 10) {
+                lookDown(player);
+                return walk(new GoalRunAway(10, head.blockPosition()));
+            }
+            safeLook(head.getBoundingBox().getCenter(), player);
+            return Result.pause();
+        }
+        if (player.isWithinEntityInteractionRange(head, -0.25D)) {
+            selectSword(player);
+            if (!safeLook(head.getBoundingBox().getCenter(), player)) return Result.pause();
+            if (player.getAttackStrengthScale(0.5F) >= 0.95F) {
+                ctx.minecraft().gameMode.attack(player, head);
+                DihEntities.swing(player, InteractionHand.MAIN_HAND);
+                hits++;
+            }
+            return Result.pause();
+        }
+        BlockPos under = BlockPos.containing(head.getX(), ctx.playerFeet().getY(), head.getZ());
+        lookDown(player);
+        return follow(new GoalNear(under, 2));
+    }
+
+    private Result placeBed(BedSpot spot, LocalPlayer player) {
+        int slot = InventoryOps.toHotbar(ctx, stack -> stack.getItem() instanceof BedItem);
+        if (slot < 0) return Result.pause();
+        player.getInventory().setSelectedSlot(slot);
+        BlockPos support = spot.foot().below();
+        Vec3 top = Vec3.atCenterOf(support).add(0, 0.5, 0);
+        x.lookAt(top, true);
+        if (use(new BlockHitResult(top, Direction.UP, support, false), InteractionHand.MAIN_HAND)) {
+            bed = spot.foot();
+            bedTicks = 0;
+        }
+        return Result.pause();
+    }
+
+    /** Clicks the bed placed a tick ago, if it is still safe to; drops it from mind if it never appeared. */
+    private Result detonate(EnderDragon dragon, LocalPlayer player) {
+        Level level = ctx.world();
+        BlockState state = level.getBlockState(bed);
+        if (!(state.getBlock() instanceof BedBlock)) {
+            if (++bedTicks > 10) bed = null;
+            return Result.pause();
+        }
+        BlockPos headPos = state.getValue(BedBlock.PART) == net.minecraft.world.level.block.state.properties.BedPart.HEAD
+                ? bed : bed.relative(BedBlock.getConnectedDirection(state));
+        Vec3 blast = Vec3.atCenterOf(headPos);
+        float damage = blastDamage(player, blast, Set.of(bed, headPos));
+        if (damage >= health(player) - BLAST_MARGIN) {
+            // The player moved or the bed came out another way: leave it for later.
+            bed = null;
+            return Result.pause();
+        }
+        x.lookAt(Vec3.atCenterOf(bed), true);
+        java.util.Optional<BlockHitResult> hit = aim(bed);
+        if (hit.isEmpty()) {
+            if (++bedTicks > 10) bed = null;
+            return Result.pause();
+        }
+        // A sneaking click with an item in hand would place it instead of using the bed: crouched, the hand is empty.
+        if (sneaking) {
+            int empty = emptyHandSlot(player);
+            if (empty < 0) {
+                unsneak();
+                return Result.pause();
+            }
+            player.getInventory().setSelectedSlot(empty);
+        }
+        healthBefore = health(player);
+        if (use(hit.get(), InteractionHand.MAIN_HAND)) {
+            predicted = damage;
+            sinceBlast = 0;
+            beds++;
+            x.logDirect("Bed " + beds + " set off under the dragon (" + Math.round(dragon.getHealth()) + " health left).");
+        }
+        bed = null;
+        return Result.pause();
+    }
+
+    private record BedSpot(BlockPos foot, BlockPos head, double toHead, float damage) {
+    }
+
+    /**
+     * The bed placement within reach that puts its blast nearest the dragon's head while keeping the player's
+     * worst-case damage under its health less {@link #BLAST_MARGIN}; null when there is none.
+     */
+    private BedSpot bestBedSpot(LocalPlayer player, EnderDragonPart head) {
+        Level level = ctx.world();
+        BlockPos feet = ctx.playerFeet();
+        Vec3 eye = player.getEyePosition();
+        Vec3 headCentre = head.getBoundingBox().getCenter();
+        float health = health(player);
+        BedSpot best = null;
+        int reachable = 0;
+        int nearHead = 0;
+        float safest = Float.MAX_VALUE;
+        for (int dy = -1; dy <= 2; dy++) {
+            for (int dx = -4; dx <= 4; dx++) {
+                for (int dz = -4; dz <= 4; dz++) {
+                    BlockPos foot = feet.offset(dx, dy, dz);
+                    Vec3 top = Vec3.atCenterOf(foot.below()).add(0, 0.5, 0);
+                    if (eye.distanceTo(top) > x.reach() - 0.3) continue;
+                    // The bed's head goes the way the player faces when placing it: from the eye toward the click.
+                    Direction facing = Direction.fromYRot(Math.toDegrees(Math.atan2(-(top.x - eye.x), top.z - eye.z)));
+                    BlockPos headPos = foot.relative(facing);
+                    if (!placeable(level, foot) || !placeable(level, headPos)) continue;
+                    if (player.getBoundingBox().intersects(new AABB(foot)) || player.getBoundingBox().intersects(new AABB(headPos))) continue;
+                    reachable++;
+                    Vec3 blast = Vec3.atCenterOf(headPos);
+                    double toHead = blast.distanceTo(headCentre);
+                    if (toHead > BED_TO_HEAD || (best != null && toHead >= best.toHead())) continue;
+                    nearHead++;
+                    float damage = blastDamage(player, blast, Set.of(foot, headPos));
+                    safest = Math.min(safest, damage);
+                    if (damage >= health - BLAST_MARGIN) continue;
+                    best = new BedSpot(foot, headPos, toHead, damage);
+                }
+            }
+        }
+        noBed = best != null ? "" : reachable == 0 ? "no spot in reach" : nearHead == 0 ? "none of " + reachable
+                + " spots near the head" : "safest blast " + Math.round(safest) + " of " + Math.round(health) + " health";
+        return best;
+    }
+
+    private static boolean placeable(Level level, BlockPos pos) {
+        return level.getBlockState(pos).canBeReplaced() && level.getFluidState(pos).isEmpty()
+                && level.getBlockState(pos.below()).isFaceSturdy(level, pos.below(), Direction.UP);
+    }
+
+    /**
+     * The damage a bed blast at {@code blast} would do to the player, as the game works it out: the distance from
+     * the player's feet over the blast's reach, times the share of the player the blast can see (the bed's own two
+     * blocks are gone by then), scaled for the difficulty. Armour is left out, so this is the worst case.
+     */
+    float blastDamage(LocalPlayer player, Vec3 blast, Set<BlockPos> gone) {
+        double radius = BED_POWER * 2;
+        double distance = Math.sqrt(player.distanceToSqr(blast)) / radius;
+        if (distance > 1) return 0;
+        double impact = (1 - distance) * seenPercent(ctx.world(), blast, player, gone);
+        float damage = (float) ((impact * impact + impact) / 2 * 7 * radius + 1);
+        Difficulty difficulty = ctx.world().getDifficulty();
+        return switch (difficulty) {
+            case PEACEFUL -> 0;
+            case EASY -> Math.min(damage / 2 + 1, damage);
+            case NORMAL -> damage;
+            case HARD -> damage * 1.5F;
+        };
+    }
+
+    /** The game's explosion exposure: the share of points over the entity's box with a clear line to the blast. */
+    static float seenPercent(Level level, Vec3 blast, Entity entity, Set<BlockPos> gone) {
+        AABB box = entity.getBoundingBox();
+        double sx = 1.0 / ((box.maxX - box.minX) * 2.0 + 1.0);
+        double sy = 1.0 / ((box.maxY - box.minY) * 2.0 + 1.0);
+        double sz = 1.0 / ((box.maxZ - box.minZ) * 2.0 + 1.0);
+        double ox = (1.0 - Math.floor(1.0 / sx) * sx) / 2.0;
+        double oz = (1.0 - Math.floor(1.0 / sz) * sz) / 2.0;
+        if (sx < 0 || sy < 0 || sz < 0) return 0;
+        CollisionContext collision = CollisionContext.of(entity);
+        int clear = 0;
+        int total = 0;
+        for (double fx = 0; fx <= 1; fx += sx) {
+            for (double fy = 0; fy <= 1; fy += sy) {
+                for (double fz = 0; fz <= 1; fz += sz) {
+                    Vec3 from = new Vec3(Mth.lerp(fx, box.minX, box.maxX) + ox, Mth.lerp(fy, box.minY, box.maxY),
+                            Mth.lerp(fz, box.minZ, box.maxZ) + oz);
+                    Boolean blocked = BlockGetter.traverseBlocks(from, blast, level, (l, pos) -> {
+                        if (gone.contains(pos)) return null;
+                        BlockState state = l.getBlockState(pos);
+                        VoxelShape shape = state.getCollisionShape(l, pos, collision);
+                        return shape.clip(from, blast, pos) != null ? Boolean.TRUE : null;
+                    }, l -> Boolean.FALSE);
+                    if (!blocked) clear++;
+                    total++;
+                }
+            }
+        }
+        return total == 0 ? 0 : (float) clear / total;
+    }
+
+    // ---------------------------------------------------------------- endermen
+
+    /** Pitches the view down (keeping the heading) so walking never stares an enderman in the eyes. */
+    private void lookDown(LocalPlayer player) {
+        x.look(new Rotation(player.getYRot(), SAFE_PITCH), false);
+    }
+
+    /**
+     * Looks at {@code point} unless that line passes near an enderman's eyes; then looks down instead. False when it
+     * had to look away.
+     */
+    private boolean safeLook(Vec3 point, LocalPlayer player) {
+        Rotation rotation = RotationUtils.calcRotationFromVec3d(ctx.playerHead(), point, ctx.playerRotations());
+        if (staresAtEnderman(ctx.world(), player, rotation)) {
+            lookDown(player);
+            return false;
+        }
+        x.look(rotation, false);
+        return true;
+    }
+
+    /**
+     * Whether looking along {@code rotation} would meet an enderman's eyes: the game's own test (the view within
+     * 0.025 / distance of the line to its eyes, in plain sight), with a margin.
+     */
+    static boolean staresAtEnderman(Level level, LocalPlayer player, Rotation rotation) {
+        Vec3 view = Vec3.directionFromRotation(rotation.getPitch(), rotation.getYaw());
+        for (EnderMan enderman : level.getEntitiesOfClass(EnderMan.class, player.getBoundingBox().inflate(64))) {
+            Vec3 toEyes = new Vec3(enderman.getX() - player.getX(), enderman.getEyeY() - player.getEyeY(),
+                    enderman.getZ() - player.getZ());
+            double distance = toEyes.length();
+            if (distance < 1e-3) return true;
+            double dot = view.dot(toEyes.scale(1 / distance));
+            if (dot > 1 - STARE_MARGIN * 0.025 / distance && player.hasLineOfSight(enderman)) return true;
+        }
+        return false;
+    }
+
+    /** The nearest enderman that is set on the player (screaming, shaking), within {@link #ENDERMAN_FIGHT}. */
+    private static EnderMan angryEnderman(Level level, LocalPlayer player) {
+        EnderMan nearest = null;
+        double best = ENDERMAN_FIGHT * ENDERMAN_FIGHT;
+        for (EnderMan enderman : level.getEntitiesOfClass(EnderMan.class, player.getBoundingBox().inflate(ENDERMAN_FIGHT))) {
+            if (!enderman.isCreepy() || !enderman.isAlive()) continue;
+            double d = enderman.distanceToSqr(player);
+            if (d < best) {
+                best = d;
+                nearest = enderman;
+            }
+        }
+        return nearest;
+    }
+
+    private static float health(LocalPlayer player) {
+        return player.getHealth() + player.getAbsorptionAmount();
+    }
+
+    private static boolean perched(EnderDragon dragon) {
+        return dragon != null && dragon.getPhaseManager().getCurrentPhase().isSitting();
+    }
+
+    private boolean hasBed() {
+        for (ItemStack stack : ctx.player().getInventory().getNonEquipmentItems()) {
+            if (stack.getItem() instanceof BedItem) return true;
+        }
+        return false;
+    }
+
+    private void selectSword(LocalPlayer player) {
+        int slot = InventoryOps.toHotbar(ctx, stack -> stack.is(Items.NETHERITE_SWORD) || stack.is(Items.DIAMOND_SWORD)
+                || stack.is(Items.IRON_SWORD) || stack.is(Items.STONE_SWORD) || stack.is(Items.GOLDEN_SWORD)
+                || stack.is(Items.WOODEN_SWORD));
+        if (slot >= 0) player.getInventory().setSelectedSlot(slot);
+    }
+
+    private Result finish(String line) {
+        unsneak();
+        x.logDirect(line + (beds > 0 ? " Beds used: " + beds + "." : "") + (hits > 0 ? " Sword hits: " + hits + "." : ""));
+        return Result.done();
+    }
+
+    @Override
+    public void cancel() {
+        stopBreaking();
+        unsneak();
+        if (fightingEnderman) CombatRunner.of(x.baritone).release();
+        fightingEnderman = false;
+    }
+
+    // ---------------------------------------------------------------- the arena
+
+    static EnderDragon dragon(Level level) {
+        if (!(level instanceof ClientLevel client)) return null;
+        for (Entity e : client.entitiesForRendering()) if (e instanceof EnderDragon dragon) return dragon;
+        return null;
+    }
+
+    /**
+     * The exit portal's portal layer at the middle of the island: the top of the bedrock pillar at 0 0 is four above
+     * it. Null while that column isn't loaded.
+     */
+    static BlockPos podium(Level level) {
+        if (!level.isLoaded(BlockPos.ZERO)) return null;
+        for (int y = level.getMaxY(); y > level.getMinY(); y--) {
+            if (level.getBlockState(new BlockPos(0, y, 0)).is(Blocks.BEDROCK)) return new BlockPos(0, y - 3, 0);
+        }
+        return null;
+    }
+
+    /** A fire block touching the player (or right under its feet), or null. */
+    private static BlockPos fireTouching(Level level, LocalPlayer player) {
+        AABB box = player.getBoundingBox().inflate(0.3, 0, 0.3).expandTowards(0, -0.2, 0);
+        for (BlockPos pos : BlockPos.betweenClosed(BlockPos.containing(box.minX, box.minY, box.minZ),
+                BlockPos.containing(box.maxX, box.maxY, box.maxZ))) {
+            BlockState state = level.getBlockState(pos);
+            if (state.is(Blocks.FIRE) || state.is(Blocks.SOUL_FIRE) || state.is(Blocks.LAVA)) return pos.immutable();
+        }
+        return null;
+    }
+
+    /** Whether a breath cloud covers, or will spread to, {@code pos}. */
+    private static boolean breathOn(Level level, BlockPos pos) {
+        if (pos == null) return false;
+        Vec3 at = Vec3.atBottomCenterOf(pos);
+        for (AreaEffectCloud cloud : level.getEntitiesOfClass(AreaEffectCloud.class, new AABB(pos).inflate(12))) {
+            double reach = Math.max(7, cloud.getRadius()) + 1.5;
+            double dx = cloud.getX() - at.x;
+            double dz = cloud.getZ() - at.z;
+            if (dx * dx + dz * dz <= reach * reach && Math.abs(cloud.getY() - at.y) < 3) return true;
+        }
+        return false;
+    }
+
+    private static AreaEffectCloud breathNear(Level level, LocalPlayer player) {
+        List<AreaEffectCloud> clouds = level.getEntitiesOfClass(AreaEffectCloud.class,
+                player.getBoundingBox().inflate(BREATH_DISTANCE + 8));
+        for (AreaEffectCloud cloud : clouds) {
+            double reach = BREATH_DISTANCE + Math.max(cloud.getRadius(), Math.min(7, cloud.getRadius() + 2));
+            if (cloud.distanceToSqr(player) <= reach * reach) return cloud;
+        }
+        return null;
+    }
+}
