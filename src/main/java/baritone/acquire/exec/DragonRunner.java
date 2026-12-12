@@ -63,10 +63,8 @@ final class DragonRunner extends RunnerBase {
     static final float BED_POWER = 5;
     /** Health (half hearts) to keep after a blast, the worst case: 3 hearts, and one more for the fire it starts. */
     private static final float BLAST_MARGIN = 6;
-    /** Health a blast must leave at least: a fireball, an enderman or the next flame can follow it. */
-    private static final float AFTER_BLAST = 8;
-    /** How near a blast may come to an enderman: a hurt one turns on whoever is about. */
-    private static final double BLAST_TO_ENDERMAN = 12;
+    /** Health a blast must leave at least: a hit from the head (10) or an enderman (7) can follow it. */
+    private static final float AFTER_BLAST = 11;
     /** A bed further than this from the dragon's head hardly hurts it. */
     private static final double BED_TO_HEAD = 4.5;
     /** Dragon breath this close gets walked away from. */
@@ -800,7 +798,7 @@ final class DragonRunner extends RunnerBase {
                 ? bed : bed.relative(BedBlock.getConnectedDirection(state));
         Vec3 blast = Vec3.atCenterOf(headPos);
         float damage = blastDamage(player, blast, Set.of(bed, headPos));
-        if (!safeBlast(damage, health(player)) || endermanNear(level, blast)) {
+        if (!safeBlast(damage, health(player))) {
             // The player moved or the bed came out another way: leave it for later.
             bed = null;
             return Result.pause();
@@ -866,7 +864,7 @@ final class DragonRunner extends RunnerBase {
                     nearHead++;
                     float damage = blastDamage(player, blast, Set.of(foot, headPos));
                     safest = Math.min(safest, damage);
-                    if (!safeBlast(damage, health) || endermanNear(level, blast)) continue;
+                    if (!safeBlast(damage, health)) continue;
                     best = new BedSpot(foot, headPos, toHead, damage);
                 }
             }
@@ -879,11 +877,6 @@ final class DragonRunner extends RunnerBase {
     /** Whether a blast doing {@code damage} keeps both the margin for a wrong guess and enough health after it. */
     private static boolean safeBlast(float damage, float health) {
         return damage < health - BLAST_MARGIN && health - damage >= AFTER_BLAST;
-    }
-
-    private static boolean endermanNear(Level level, Vec3 blast) {
-        return !level.getEntitiesOfClass(EnderMan.class, new AABB(blast, blast).inflate(BLAST_TO_ENDERMAN),
-                e -> e.isAlive() && e.distanceToSqr(blast) < BLAST_TO_ENDERMAN * BLAST_TO_ENDERMAN).isEmpty();
     }
 
     private static boolean placeable(Level level, BlockPos pos) {
