@@ -68,7 +68,7 @@ final class DragonRunner extends RunnerBase {
     /** Dragon breath this close gets walked away from. */
     private static final double BREATH_DISTANCE = 4;
     /** How far from where the flame lands to be when it starts: its cloud is 5 wide then, 7 at most. */
-    private static final double FLAME_CLEAR = 9;
+    private static final double FLAME_CLEAR = 7.5;
     /** Ticks into the roar (40 long) to leave the flame's way: what's left is time to walk clear. */
     private static final int FLAME_WARNING = 8;
     /** A dragon fireball this close and flying at the player gets dodged. */
@@ -86,6 +86,8 @@ final class DragonRunner extends RunnerBase {
     private static final int DIG_TICKS = 200;
     /** Blocks to keep from the head of a dragon that isn't perched. */
     private static final double HEAD_CLEAR = 7;
+    /** How far from a perched dragon's head to keep out of the hole: it swings a few blocks as the dragon looks round. */
+    private static final double PERCHED_HEAD_CLEAR = 5;
     /** Below this health the sword waits: the dragon bites and breathes at whoever stands by its head. */
     private static final float SWORD_HEALTH = 12;
 
@@ -323,8 +325,10 @@ final class DragonRunner extends RunnerBase {
                 boolean inHole = hole != null && feet.equals(hole);
                 // Baritone fills gaps it walks over: a hole that got filled is dug again before the next perch.
                 if (holeDug && !inHole && !level.getBlockState(hole).isAir()) holeDug = false;
-                // Dragon breath lying on the spot (a fireball aimed at it): wait on another side of the portal.
-                if (breathOn(level, stand) || (hole != null && breathOn(level, hole))) {
+                // Dragon breath lying on the spot (a fireball aimed at it, lasting half a minute): wait on another
+                // side of the portal. A perch's flame is gone in ten seconds and the head turns to the hole anyway:
+                // keep the hole then.
+                if (!perched(dragon) && (breathOn(level, stand) || (hole != null && breathOn(level, hole)))) {
                     side = side.getClockWise();
                     stand = null;
                     hole = null;
@@ -336,24 +340,9 @@ final class DragonRunner extends RunnerBase {
                     return Result.pause();
                 }
                 if (perched(dragon)) {
-                    // The head is round the other side: move the stand and hole to that side.
-                    if (hasBed() && bed == null && hole != null
-                            && Vec3.atCenterOf(hole).distanceTo(dragon.head.position()) > BED_TO_HEAD + 3.5) {
-                        Direction toward = Direction.getApproximateNearest(dragon.head.getX() - podium.getX(), 0,
-                                dragon.head.getZ() - podium.getZ());
-                        if (toward.getAxis().isHorizontal() && toward != side) {
-                            side = toward;
-                            stand = null;
-                            hole = null;
-                            holeDug = false;
-                            unsneak();
-                            state = State.POST;
-                            doing = "to the head's side " + side;
-                            return Result.pause();
-                        }
-                    }
-                    // Into the hole for the beds; the sword is used from the ground.
-                    if (hasBed() && holeDug && !inHole && bed == null) {
+                    // Into the hole for the beds, once the flame's cloud is off it: the dragon turns its head to
+                    // the player while it looks about, so the head comes over the hole.
+                    if (hasBed() && holeDug && !inHole && bed == null && !breathOn(level, hole)) {
                         doing = "to hole";
                         lookDown(player);
                         if (calcFailed) holeDug = false;
@@ -606,6 +595,17 @@ final class DragonRunner extends RunnerBase {
             return Result.pause();
         }
         flameWait = null;
+        if (hasBed()) {
+            // Beds left: they do the damage, from the hole. Out of it, keep off the head, which swings about as the
+            // dragon looks round and hits for ten.
+            doing = "off the head";
+            if (head.distanceToSqr(player) < PERCHED_HEAD_CLEAR * PERCHED_HEAD_CLEAR) {
+                lookDown(player);
+                return walk(new GoalRunAway((int) PERCHED_HEAD_CLEAR + 1, head.blockPosition()));
+            }
+            safeLook(head.getBoundingBox().getCenter(), player);
+            return Result.pause();
+        }
         doing = "sword";
         return strike(head, player);
     }
