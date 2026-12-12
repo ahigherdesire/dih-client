@@ -76,6 +76,20 @@ import java.util.function.Predicate;
  */
 public final class GuardianProcess extends BaritoneProcessHelper {
 
+    /**
+     * The game tick (the player's tickCount) when a job last said it deals with mobs itself, as the dragon fight
+     * does: for a moment after, mobs are left to it and only hazards (lava, fire, falls, drowning) are the
+     * Guardian's. A fight of the Guardian's own there pauses the job and walks into breath, beds and the dragon.
+     */
+    private static volatile int mobsHandledAt = Integer.MIN_VALUE / 2;
+    private static final int MOBS_HANDLED_TICKS = 40;
+
+    /** Called each tick by a job that fights its own mobs. */
+    public static void mobsHandledElsewhere(int tickCount) {
+        mobsHandledAt = tickCount;
+    }
+
+
     /** Hand control back after this many ticks without a threat. */
     static final int QUIET_TICKS = 40;
     private static final int CRUMB_EVERY = 10;
@@ -278,8 +292,11 @@ public final class GuardianProcess extends BaritoneProcessHelper {
         List<Mob> mobs = new ArrayList<>();
         boolean projectile = false;
         double stranger = Double.POSITIVE_INFINITY;
+        int sinceHandled = player.tickCount - mobsHandledAt;
+        boolean mobsElsewhere = sinceHandled >= 0 && sinceHandled < MOBS_HANDLED_TICKS;
         for (Entity e : ctx.entitiesStream().toList()) {
             if (e == player || !e.isAlive()) continue;
+            if (mobsElsewhere && !(e instanceof Player)) continue;
             double distance = e.distanceTo(player);
             if (distance > SCAN_RADIUS) continue;
             if (e instanceof Player other) {

@@ -146,6 +146,8 @@ final class DragonRunner extends RunnerBase {
         Level level = ctx.world();
         LocalPlayer player = ctx.player();
         EnderDragon dragon = dragon(level);
+        // Endermen, the dragon, its fireballs and breath are dealt with here: the Guardian keeps to hazards.
+        baritone.guardian.GuardianProcess.mobsHandledElsewhere(player.tickCount);
         if (++ticks % 20 == 0 && trace()) trace(dragon, player);
         if (trace()) traceHurt(level, player);
         if (dragon != null && (dragon.dragonDeathTime > 0 || !dragon.isAlive())) return finish("The dragon is dead.");
