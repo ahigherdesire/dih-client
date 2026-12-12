@@ -43,7 +43,8 @@ public final class PearlsGameTest implements FabricClientGameTest {
             for (String scenario : scenarios) {
                 report.add(switch (scenario.trim()) {
                     case "barter" -> barter(context);
-                    case "endermen" -> endermen(context);
+                    case "endermen" -> endermen(context, false);
+                    case "endermen-boat" -> endermen(context, true);
                     default -> throw new IllegalArgumentException("no pearls scenario " + scenario);
                 });
             }
@@ -120,7 +121,8 @@ public final class PearlsGameTest implements FabricClientGameTest {
         }
     }
 
-    private static String endermen(ClientGameTestContext context) {
+    /** @param boat with an oak boat to hand: the hunt traps them in it */
+    private static String endermen(ClientGameTestContext context, boolean boat) {
         try (TestSingleplayerContext world = world(context)) {
             context.waitFor(client -> client.player != null && client.level != null);
             TestPads.load(context, world, Level.OVERWORLD, -32, -32, 32, 32);
@@ -143,6 +145,7 @@ public final class PearlsGameTest implements FabricClientGameTest {
             }
             commands.add("/tp @p 0 " + y + " 0 0 0");
             commands.addAll(GEAR);
+            if (boat) commands.add("/give @p minecraft:oak_boat");
             // 40 of them 9 blocks apart, none within 9 of the start: still more than a warped forest holds, but each
             // apart enough to be fought on its own.
             for (int x = -27; x <= 27; x += 9) {
@@ -154,16 +157,17 @@ public final class PearlsGameTest implements FabricClientGameTest {
             for (String command : commands) world.getServer().runCommand(command);
             context.waitFor(client -> client.player.getInventory().getNonEquipmentItems().stream().anyMatch(stack -> stack.is(Items.COOKED_BEEF)));
             context.waitTicks(40);
-            List<String> events = listen(context, "endermen");
+            String name = boat ? "endermen-boat" : "endermen";
+            List<String> events = listen(context, name);
             long start = context.computeOnClient(client -> client.level.getGameTime());
             boolean dead = run(context, "ender_pearl", 12, 20 * 60 * 15, events);
-            if (dead) PortalGameTest.fail(context, "endermen", "died hunting endermen", events);
+            if (dead) PortalGameTest.fail(context, name, "died hunting endermen", events);
             int pearls = context.computeOnClient(client -> InventoryReader.count(client.player, "minecraft:ender_pearl"));
             float health = context.computeOnClient(client -> client.player.getHealth());
             long game = context.computeOnClient(client -> client.level.getGameTime()) - start;
-            context.takeScreenshot("pearls-endermen");
-            if (pearls < 12) PortalGameTest.fail(context, "endermen", pearls + "/12 pearls", events);
-            return String.format("endermen: %d pearls in %.1f game minutes, %.0f health left, 0 deaths", pearls, game / 1200.0, health);
+            context.takeScreenshot("pearls-" + name);
+            if (pearls < 12) PortalGameTest.fail(context, name, pearls + "/12 pearls", events);
+            return String.format(name + ": %d pearls in %.1f game minutes, %.0f health left, 0 deaths", pearls, game / 1200.0, health);
         }
     }
 

@@ -57,6 +57,7 @@ final class EndermanBoatTrap {
     private int lureTicks;
     private int breakTicks;
     private boolean givenUp;
+    private int caughtId = -1;
 
     EndermanBoatTrap(ExecContext x) {
         this.x = x;
@@ -87,6 +88,10 @@ final class EndermanBoatTrap {
         AbstractBoat boat = boat();
         // Caught: it can't teleport out. Hit it, crits when the jump is free.
         if (enderman.getVehicle() instanceof AbstractBoat) {
+            if (caughtId != enderman.getId()) {
+                caughtId = enderman.getId();
+                x.logDirect("Enderman caught in the boat.");
+            }
             Vec3 body = enderman.getBoundingBox().getCenter();
             if (player.isWithinEntityInteractionRange(enderman, -0.25D) && player.hasLineOfSight(enderman)) {
                 x.lookAt(body, true);
