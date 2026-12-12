@@ -82,11 +82,15 @@ public final class SpeedrunEndGameTest implements FabricClientGameTest {
             BlockPos room = world.getServer().computeOnServer(server -> portalRoom(server.overworld()));
             if (room == null) throw new AssertionError("no stronghold portal room found for seed " + SEED);
             System.out.println("[SpeedrunEndGameTest] portal room at " + room.toShortString());
+            // On the ground 40 blocks off the room (spreadplayers with no spread places nobody).
+            int startX = room.getX() + 40, startZ = room.getZ() + 40;
+            int startY = world.getServer().computeOnServer(server -> server.overworld().getHeight(
+                    net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, startX, startZ));
             for (String command : List.of(
                     "/gamerule doDaylightCycle false",
                     "/time set 1000",
                     "/clear @p",
-                    "/spreadplayers " + (room.getX() + 40) + " " + (room.getZ() + 40) + " 0 4 false @p",
+                    "/tp @p " + startX + " " + startY + " " + startZ,
                     "/give @p minecraft:ender_eye 12",
                     "/give @p minecraft:iron_pickaxe",
                     "/give @p minecraft:stone_sword",
