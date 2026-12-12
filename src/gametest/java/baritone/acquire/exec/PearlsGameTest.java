@@ -36,6 +36,7 @@ public final class PearlsGameTest implements FabricClientGameTest {
     @Override
     public void runTest(ClientGameTestContext context) {
         context.runOnClient(client -> DihConfig.getGlobal().customMainMenu = false);
+        System.setProperty("dih.combat.trace", "true");
         String env = System.getenv("DIH_PEARLS_SCENARIOS");
         List<String> scenarios = env == null || env.isBlank() ? List.of("barter", "endermen") : List.of(env.split(","));
         List<String> report = new ArrayList<>();

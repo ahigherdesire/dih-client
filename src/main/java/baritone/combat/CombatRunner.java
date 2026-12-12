@@ -135,6 +135,12 @@ public final class CombatRunner {
                 .shotIncoming(shot != null)
                 .build();
         Move move = CombatTactics.decide(s);
+        if (Boolean.getBoolean("dih.combat.trace") && (ctx.world().getGameTime() % 10 == 0 || move != last)) {
+            System.out.println("[CombatRunner] " + move + " vs " + target.getType().toShortString() + "#" + target.getId()
+                    + " " + Math.round(target.getHealth()) + "hp health " + Math.round(player.getHealth())
+                    + " hurtBy " + (player.getLastHurtByMob() == null ? "-" : player.getLastHurtByMob().getType().toShortString()
+                    + "#" + player.getLastHurtByMob().getId()) + " " + s);
+        }
         if (move != last) lookTicks = 0;
         last = move;
         return apply(player, target, move, aim);
