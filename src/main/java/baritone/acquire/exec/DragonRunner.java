@@ -121,6 +121,8 @@ final class DragonRunner extends RunnerBase {
     private Object lastPhase;
     private int phaseTicks;
     private BlockPos flameEscape;
+    /** Where to wait out a perched dragon's flame, near the head. */
+    private BlockPos flameWait;
     private int ticks;
     /** Why the last perch had no bed, for the trace. */
     private String noBed = "";
@@ -475,6 +477,41 @@ final class DragonRunner extends RunnerBase {
                 && phaseTicks < 15);
     }
 
+    /** The standing spot nearest the head that the flame's cloud, and any other, can't reach. */
+    private BlockPos flameWaitSpot(Level level, EnderDragonPart head, Vec3 flame) {
+        BlockPos best = null;
+        double bestDistance = Double.MAX_VALUE;
+        int y = ctx.playerFeet().getY();
+        for (int dx = -14; dx <= 14; dx++) {
+            for (int dz = -14; dz <= 14; dz++) {
+                int x = (int) Math.floor(head.getX()) + dx;
+                int z = (int) Math.floor(head.getZ()) + dz;
+                int top = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, x, z);
+                if (Math.abs(top - y) > 3) continue;
+                BlockPos spot = new BlockPos(x, top, z);
+                double d = horizontalDistanceSqr(head.position(), Vec3.atBottomCenterOf(spot));
+                if (d >= bestDistance || !waitable(level, spot, flame)) continue;
+                bestDistance = d;
+                best = spot;
+            }
+        }
+        return best;
+    }
+
+    /** End stone to stand on, off the portal, and out of reach of the flame's cloud and every other at their widest. */
+    private boolean waitable(Level level, BlockPos spot, Vec3 flame) {
+        if (!level.getBlockState(spot.below()).is(Blocks.END_STONE)) return false;
+        if (!level.getBlockState(spot).isAir() || !level.getBlockState(spot.above()).isAir()) return false;
+        if (podium != null && spot.distSqr(new BlockPos(podium.getX(), spot.getY(), podium.getZ())) < 4 * 4) return false;
+        Vec3 at = Vec3.atBottomCenterOf(spot);
+        if (horizontalDistanceSqr(flame, at) < FLAME_CLEAR * FLAME_CLEAR) return false;
+        for (AreaEffectCloud cloud : level.getEntitiesOfClass(AreaEffectCloud.class, new AABB(spot).inflate(12))) {
+            double reach = Math.max(7, cloud.getRadius()) + 1.5;
+            if (horizontalDistanceSqr(cloud.position(), at) < reach * reach) return false;
+        }
+        return true;
+    }
+
     /** Where the flame's cloud goes: on the ground two and a half blocks out in front of the head. */
     private static Vec3 flameCentre(EnderDragon dragon) {
         double dx = dragon.head.getX() - dragon.getX();
@@ -532,14 +569,18 @@ final class DragonRunner extends RunnerBase {
         EnderDragonPart head = dragon.head;
         boolean inHole = hole != null && ctx.playerFeet().equals(hole);
         if (hasBed() && (inHole || !holeDug)) {
-            // Crouched in the hole the blast sees less of the player; settle before any bed goes off.
-            if (inHole && emptyHandSlot(player) >= 0) sneak();
             boolean still = player.onGround() && player.getDeltaMovement().horizontalDistanceSqr() < 1e-4
                     && (!sneaking || player.isCrouching());
-            if (!still) return Result.pause();
-            if (bed != null) return detonate(dragon, player);
+            if (bed != null) return still ? detonate(dragon, player) : Result.pause();
+            // Look for a spot first and settle only for one: stopping every tick to look makes the walk in crawl.
             BedSpot spot = bestBedSpot(player, head);
-            if (spot != null) return placeBed(spot, player);
+            if (spot != null) {
+                // Crouched in the hole the blast sees less of the player; settle before any bed goes off.
+                if (inHole && emptyHandSlot(player) >= 0) sneak();
+                if (!still || (sneaking && !player.isCrouching())) return Result.pause();
+                doing = "bed";
+                return placeBed(spot, player);
+            }
             // Beds left but none safe from here: stay down and wait for the head to come round, rather than the sword.
             if (inHole) {
                 if (dragon != null) safeLook(head.getBoundingBox().getCenter(), player);
@@ -548,15 +589,24 @@ final class DragonRunner extends RunnerBase {
         }
         unsneak();
         if (breathing(dragon)) {
-            // The breath pours out in front of the head: keep clear of it until the dragon stops.
-            BlockPos mouth = BlockPos.containing(head.getX(), ctx.playerFeet().getY(), head.getZ());
-            if (mouth.distSqr(ctx.playerFeet()) < 10 * 10) {
+            // The flame lies in front of the head: wait as near the head as its cloud allows, grown to its widest,
+            // to be in reach of a bed spot quickly when it stops (the next roar leaves two seconds or so).
+            doing = "wait out the flame";
+            Vec3 flame = flameCentre(dragon);
+            if (flameWait == null || !waitable(ctx.world(), flameWait, flame)) flameWait = flameWaitSpot(ctx.world(), head, flame);
+            if (flameWait != null && !ctx.playerFeet().equals(flameWait)) {
                 lookDown(player);
-                return walk(new GoalRunAway(10, mouth));
+                return walk(new GoalBlock(flameWait));
             }
-            if (dragon != null) safeLook(head.getBoundingBox().getCenter(), player);
+            if (flameWait == null && horizontalDistanceSqr(flame, player.position()) < FLAME_CLEAR * FLAME_CLEAR) {
+                lookDown(player);
+                return walk(new GoalRunAway((int) FLAME_CLEAR + 1, BlockPos.containing(flame)));
+            }
+            safeLook(head.getBoundingBox().getCenter(), player);
             return Result.pause();
         }
+        flameWait = null;
+        doing = "sword";
         return strike(head, player);
     }
 
