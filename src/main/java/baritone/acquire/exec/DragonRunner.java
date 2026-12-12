@@ -287,11 +287,29 @@ final class DragonRunner extends RunnerBase {
             return walk(new GoalRunAway(HEAD_CLEAR + 2, dragon.head.blockPosition()));
         }
 
+        // A fireball on its way beats an enderman: the breath it leaves kills in seconds, and a pit is no way out
+        // of it (the shot follows the player down and lands on the pit's floor).
+        if (pitGroundY == null && dodgeTicks <= 0 && fireballIncoming(level, player)) {
+            unsneak();
+            dodgeFrom = ctx.playerFeet();
+            dodgeTicks = 60;
+            dropBed();
+            stopBreaking();
+            lookDown(player);
+            leaveEnderman();
+            doing = "dodge (before the enderman)";
+            return walk(new GoalRunAway(DODGE_DISTANCE, dodgeFrom));
+        }
+        // While it lines up a shot, stay on the ground and free to dodge: no pit.
+        boolean strafing = dragon != null && dragon.getPhaseManager().getCurrentPhase().getPhase()
+                == net.minecraft.world.entity.boss.enderdragon.phases.EnderDragonPhase.STRAFE_PLAYER;
+        boolean pitAllowed = pitGroundY != null || (!strafing && dodgeTicks <= 0);
+
         // An enderman set on us: fight it off, once out of fire and breath (those hurt faster than it does).
         EnderMan angry = angryEnderman(level, player);
         CombatRunner combat = CombatRunner.of(x.baritone);
         // One that is only near, not plainly after us, gets the pit or nothing: hitting it would set it on us.
-        if (angry != null && !hostile(angry, player) && !canPit(level, player)) angry = null;
+        if (angry != null && !hostile(angry, player) && (!pitAllowed || !canPit(level, player))) angry = null;
         if (angry != null) {
             fightingEnderman = true;
             dropBed();
@@ -301,7 +319,7 @@ final class DragonRunner extends RunnerBase {
             // No armour and a stone sword lose to an enderman face to face. Two deep in the ground it can't reach
             // (a mob's reach doesn't go up or down), and its legs are still in reach of the sword.
             // A pit dug ahead of time close by: drop in, rather than dig with the enderman on us.
-            if (pitGroundY == null && pit != null && pitReady(level) && !perched(dragon) && pit.distSqr(ctx.playerFeet()) <= 4 * 4) {
+            if (pitAllowed && pitGroundY == null && pit != null && pitReady(level) && !perched(dragon) && pit.distSqr(ctx.playerFeet()) <= 4 * 4) {
                 if (ctx.playerFeet().equals(pit)) {
                     pitTries = 0;
                     pitGroundY = pit.getY() + 2;
@@ -318,7 +336,7 @@ final class DragonRunner extends RunnerBase {
                     return walk(new GoalBlock(pit));
                 }
             }
-            Result pit = pitDefence(level, player, angry);
+            Result pit = pitAllowed ? pitDefence(level, player, angry) : null;
             if (pit != null) return pit;
             // In the hole, or by a perched head (it swings and hits for ten): hit it when it comes, never chase it.
             boolean holdOn = (hole != null && ctx.playerFeet().equals(hole)) || (perched(dragon)
