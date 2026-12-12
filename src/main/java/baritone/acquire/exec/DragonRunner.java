@@ -58,9 +58,9 @@ final class DragonRunner extends RunnerBase {
     /** Bed explosions: power 5 in the End, reaching twice that. */
     static final float BED_POWER = 5;
     /** Health (half hearts) to keep after a blast, the worst case: 3 hearts, and one more for the fire it starts. */
-    private static final float BLAST_MARGIN = 8;
+    private static final float BLAST_MARGIN = 6;
     /** Health a blast must leave at least: a fireball, an enderman or the next flame can follow it. */
-    private static final float AFTER_BLAST = 10;
+    private static final float AFTER_BLAST = 8;
     /** How near a blast may come to an enderman: a hurt one turns on whoever is about. */
     private static final double BLAST_TO_ENDERMAN = 12;
     /** A bed further than this from the dragon's head hardly hurts it. */
@@ -70,7 +70,7 @@ final class DragonRunner extends RunnerBase {
     /** How far from where the flame lands to be when it starts: its cloud is 5 wide then, 7 at most. */
     private static final double FLAME_CLEAR = 7.5;
     /** Ticks into the roar (40 long) to leave the flame's way: what's left is time to walk clear. */
-    private static final int FLAME_WARNING = 8;
+    private static final int FLAME_WARNING = 12;
     /** A dragon fireball this close and flying at the player gets dodged. */
     private static final double FIREBALL_DISTANCE = 40;
     /** How far to get from where a fireball was aimed. */

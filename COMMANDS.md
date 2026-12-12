@@ -1310,12 +1310,15 @@ stronghold, the End and the dragon. Progress is saved per world.
 
 The stronghold is found from the world: in singleplayer the integrated server gives the portal room itself; on a server
 it needs the seed (`#seedinput`). At the portal room it puts an eye in every empty frame and jumps in. In the End it
-waits by the exit portal, out of the dragon breath, and fights the dragon each time it perches.
+waits by the exit portal and fights the dragon each time it perches. It keeps out of dragon breath, fireballs, fire,
+the swinging head and, as the dragon takes off, the wings, and fights off endermen that come for it.
 
 A speedrun takes the route speedrunners do: 5 beds first instead of armour, a stone sword for the Nether, 6 blaze rods
-and 12 pearls instead of 7 and 16, and 32 blocks for the End. It blows the dragon up with beds while it perches. Each
-blast is worked out first with the game's own explosion maths, and a bed is only set off when you would keep at least
-3 hearts (armour not counted). With no beds left, or no safe spot for one, it hits the dragon's head with the sword.
+and 12 pearls instead of 7 and 16, and 32 blocks for the End. It blows the dragon up with beds while it perches,
+from a one-deep hole by the exit portal, crouched, between the dragon's flames. Each blast is worked out first with
+the game's own explosion maths. A bed is only set off when the damage leaves you 3 hearts to spare for a wrong guess
+and at least 4 hearts after it (armour not counted), and when no enderman is near the blast. Only once the beds run out
+does it hit the dragon's head with the sword.
 The status line shows the run timer, which only counts while the run goes.
 
 #### #parkour
