@@ -143,7 +143,8 @@ public final class PearlsGameTest implements FabricClientGameTest {
                 commands.add("/execute in minecraft:overworld run fill -32 " + (y + slice * 4) + " -32 32 "
                         + (y + slice * 4 + 3) + " 32 minecraft:air");
             }
-            commands.add("/tp @p 0 " + y + " 0 0 0");
+            // Looking at the ground: at eye level an enderman straight ahead takes the setup's wait as a stare.
+            commands.add("/tp @p 0 " + y + " 0 0 90");
             commands.addAll(GEAR);
             if (boat) commands.add("/give @p minecraft:oak_boat");
             // 40 of them 9 blocks apart, none within 9 of the start: still more than a warped forest holds, but each
