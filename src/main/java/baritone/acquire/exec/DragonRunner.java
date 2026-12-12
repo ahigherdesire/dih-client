@@ -157,6 +157,7 @@ final class DragonRunner extends RunnerBase {
         // Endermen, the dragon, its fireballs and breath are dealt with here: the Guardian keeps to hazards.
         baritone.guardian.GuardianProcess.mobsHandledElsewhere(player.tickCount);
         if (++ticks % 20 == 0 && trace()) trace(dragon, player);
+        noteHurt(player);
         if (trace()) traceHurt(level, player);
         if (dragon != null && (dragon.dragonDeathTime > 0 || !dragon.isAlive())) return finish("The dragon is dead.");
         if (podium == null) podium = podium(level);
@@ -676,6 +677,23 @@ final class DragonRunner extends RunnerBase {
     }
 
     private float lastHealth = -1;
+    /** The enderman that last hit the player, and when (the player's tickCount). */
+    private int hitById = -1;
+    private int hitAt = Integer.MIN_VALUE / 2;
+    private float healthSeen = -1;
+
+    /** Notes the enderman behind a hurt, if one was. */
+    private void noteHurt(LocalPlayer player) {
+        float now = health(player);
+        if (healthSeen >= 0 && now < healthSeen - 0.01f) {
+            var source = player.getLastDamageSource();
+            if (source != null && source.getEntity() instanceof EnderMan e) {
+                hitById = e.getId();
+                hitAt = player.tickCount;
+            }
+        }
+        healthSeen = now;
+    }
 
     /** Every hurt on standard out, with what did it and the endermen about: a death between traces says nothing. */
     private void traceHurt(Level level, LocalPlayer player) {
@@ -945,16 +963,19 @@ final class DragonRunner extends RunnerBase {
         fightingEnderman = false;
     }
 
-    private static EnderMan angryEnderman(Level level, LocalPlayer player) {
+    private EnderMan angryEnderman(Level level, LocalPlayer player) {
         EnderMan nearest = null;
         double best = ENDERMAN_FIGHT * ENDERMAN_FIGHT;
         for (EnderMan enderman : level.getEntitiesOfClass(EnderMan.class, player.getBoundingBox().inflate(ENDERMAN_FIGHT))) {
             if (!enderman.isCreepy() || !enderman.isAlive()) continue;
             double d = enderman.distanceToSqr(player);
-            // Creepy is any target, the dragon too (its breath hurts them): on us only if close, or facing us.
-            if (d > 4 * 4) {
+            // Creepy is any target, the dragon too (its breath hurts them), and hitting one that isn't after us
+            // turns it on us: after us only if it just hit us, or faces us. Its last hit is seen by its id, as
+            // the damage source of the player's last hurt.
+            boolean hitUs = enderman.getId() == hitById && player.tickCount - hitAt < 100;
+            if (!hitUs) {
                 Vec3 to = player.getEyePosition().subtract(enderman.getEyePosition()).normalize();
-                if (enderman.getViewVector(1.0F).dot(to) < 0.85) continue;
+                if (enderman.getViewVector(1.0F).dot(to) < 0.9) continue;
             }
             if (d < best) {
                 best = d;
