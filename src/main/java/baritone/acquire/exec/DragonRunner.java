@@ -130,6 +130,7 @@ final class DragonRunner extends RunnerBase {
     /** The dragon's phase last tick and how many ticks it has lasted, to see the flame coming. */
     private Object lastPhase;
     private int phaseTicks;
+    private long phaseStart;
     /** Flames so far this perch: the dragon takes off after the fourth. */
     private int flames;
     private BlockPos flameEscape;
@@ -182,18 +183,6 @@ final class DragonRunner extends RunnerBase {
             predicted = Float.NaN;
         }
 
-        // Standing in fire (a bed blast sets the ground alight): out of it, away from every burning block near.
-        BlockPos fire = fireTouching(level, player);
-        if (fire != null) {
-            bed = null;
-            unsneak();
-            stopBreaking();
-            lookDown(player);
-            leaveEnderman();
-            doing = "fire at " + fire.toShortString();
-            return walk(new GoalRunAway(4, fire));
-        }
-
         // Dragon breath on the ground: walk out of it first.
         AreaEffectCloud breath = breathNear(level, player);
         if (breath != null) {
@@ -208,6 +197,18 @@ final class DragonRunner extends RunnerBase {
                     : new GoalXZ(escapeTo.getX(), escapeTo.getZ()));
         }
         escapeTo = null;
+        // Standing in fire (a bed blast sets the ground alight): out of it, away from every burning block near.
+        BlockPos fire = fireTouching(level, player);
+        if (fire != null) {
+            bed = null;
+            unsneak();
+            stopBreaking();
+            lookDown(player);
+            leaveEnderman();
+            doing = "fire at " + fire.toShortString();
+            return walk(new GoalRunAway(4, fire));
+        }
+
         // A dragon that isn't perched hurts what its head touches and throws what its wings touch: never stand near
         // it then, the body least of all as it takes off from the portal.
         // Coming down onto the portal is the same: the wings sweep the ground round it before it sits.
@@ -334,11 +335,14 @@ final class DragonRunner extends RunnerBase {
             Object phase = dragon.getPhaseManager().getCurrentPhase().getPhase();
             if (phase != lastPhase) {
                 lastPhase = phase;
+                phaseStart = level.getGameTime();
                 phaseTicks = 0;
                 if (!perched(dragon)) flames = 0;
                 else if (phase == net.minecraft.world.entity.boss.enderdragon.phases.EnderDragonPhase.SITTING_FLAMING) flames++;
             } else {
-                phaseTicks++;
+                // Game ticks, not ours: a client that can't keep up runs fewer ticks than the server, and the
+                // server sets the clock right every second.
+                phaseTicks = (int) Math.max(0, level.getGameTime() - phaseStart);
             }
             Vec3 flame = flameDue(dragon) && !inPit(player) ? flameCentre(dragon) : null;
             if (flame != null && horizontalDistanceSqr(flame, player.position()) < FLAME_CLEAR * FLAME_CLEAR) {
@@ -438,7 +442,11 @@ final class DragonRunner extends RunnerBase {
                     // Into the hole for the beds, once the flame's cloud is off it: the dragon turns its head to
                     // the player while it looks about, so the head comes over the hole.
                     boolean headOverHole = hole != null && horizontalDistanceSqr(dragon.head.position(), Vec3.atBottomCenterOf(hole)) < 2.5 * 2.5;
-                    if (hasBed() && holeDug && !inHole && bed == null && !breathOn(level, hole) && !headOverHole) {
+                    // Once the roar is under way the flame comes before the walk is done: wait for the next look round.
+                    boolean roaring = dragon.getPhaseManager().getCurrentPhase().getPhase()
+                            == net.minecraft.world.entity.boss.enderdragon.phases.EnderDragonPhase.SITTING_ATTACKING
+                            && Vec3.atBottomCenterOf(hole).distanceTo(player.position()) > 1.5;
+                    if (hasBed() && holeDug && !inHole && bed == null && !breathOn(level, hole) && !headOverHole && !roaring) {
                         doing = "to hole";
                         lookDown(player);
                         if (calcFailed) holeDug = false;
