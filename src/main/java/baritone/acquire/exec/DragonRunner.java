@@ -94,6 +94,8 @@ final class DragonRunner extends RunnerBase {
     private static final double HEAD_SWING = 9;
     /** Ticks to stay down in a pit after the last sign of an angry enderman. */
     private static final int PIT_CALM_TICKS = 60;
+    /** How near a creepy enderman may come before the pit is dug: digging two blocks takes two seconds or more. */
+    private static final double PIT_EARLY = 6;
     /** How far from a dragon's body its wings reach as it takes off (each wing reaches out some 9 blocks). */
     private static final double WING_CLEAR = 11;
     /** Below this health the sword waits: the dragon bites and breathes at whoever stands by its head. */
@@ -274,6 +276,8 @@ final class DragonRunner extends RunnerBase {
         // An enderman set on us: fight it off, once out of fire and breath (those hurt faster than it does).
         EnderMan angry = angryEnderman(level, player);
         CombatRunner combat = CombatRunner.of(x.baritone);
+        // One that is only near, not plainly after us, gets the pit or nothing: hitting it would set it on us.
+        if (angry != null && !hostile(angry, player) && !canPit(level, player)) angry = null;
         if (angry != null) {
             fightingEnderman = true;
             bed = null;
@@ -1113,7 +1117,7 @@ final class DragonRunner extends RunnerBase {
         }
         stopBreaking();
         doing = "enderman, from the pit";
-        if (player.isWithinEntityInteractionRange(angry, -0.25D)) {
+        if (player.isWithinEntityInteractionRange(angry, -0.25D) && hostile(angry, player)) {
             AABB box = angry.getBoundingBox();
             Vec3 legs = new Vec3((box.minX + box.maxX) / 2, box.minY + 0.3, (box.minZ + box.maxZ) / 2);
             selectSword(player);
@@ -1206,6 +1210,22 @@ final class DragonRunner extends RunnerBase {
         stepping = false;
     }
 
+    /** Whether a pit can be dug, or is already dug, where the player stands. */
+    private boolean canPit(Level level, LocalPlayer player) {
+        if (inPit(player)) return true;
+        BlockPos below = ctx.playerFeet().below();
+        return level.getBlockState(below).is(Blocks.END_STONE)
+                && level.getBlockState(below.below()).isFaceSturdy(level, below.below(), Direction.UP)
+                && x.hasTool(new baritone.acquire.model.ToolReq("pickaxe", 1, true));
+    }
+
+    /** Whether this enderman is plainly after the player: it hit the player lately, or faces it. */
+    private boolean hostile(EnderMan enderman, LocalPlayer player) {
+        if (enderman.getId() == hitById && player.tickCount - hitAt < 100) return true;
+        Vec3 to = player.getEyePosition().subtract(enderman.getEyePosition()).normalize();
+        return enderman.isCreepy() && enderman.getViewVector(1.0F).dot(to) >= 0.9;
+    }
+
     private void leaveEnderman() {
         if (!fightingEnderman) return;
         CombatRunner.of(x.baritone).release();
@@ -1221,11 +1241,9 @@ final class DragonRunner extends RunnerBase {
             // Creepy is any target, the dragon too (its breath hurts them), and hitting one that isn't after us
             // turns it on us: after us only if it just hit us, or faces us. Its last hit is seen by its id, as
             // the damage source of the player's last hurt.
-            boolean hitUs = enderman.getId() == hitById && player.tickCount - hitAt < 100;
-            if (!hitUs) {
-                Vec3 to = player.getEyePosition().subtract(enderman.getEyePosition()).normalize();
-                if (enderman.getViewVector(1.0F).dot(to) < 0.9) continue;
-            }
+            // A creepy one close by is reason enough to get down the pit (that angers nothing); it is only hit
+            // once plainly after us (see hostile).
+            if (!hostile(enderman, player) && d > PIT_EARLY * PIT_EARLY) continue;
             if (d < best) {
                 best = d;
                 nearest = enderman;
