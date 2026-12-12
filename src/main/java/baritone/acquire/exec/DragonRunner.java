@@ -97,6 +97,8 @@ final class DragonRunner extends RunnerBase {
     private static final int PIT_CALM_TICKS = 60;
     /** How near a creepy enderman may come before the pit is dug: digging two blocks takes two seconds or more. */
     private static final double PIT_EARLY = 6;
+    /** How near a creepy enderman sends the player down a pit while the dragon flies. */
+    private static final double PIT_FLYING = 16;
     /** How far from a dragon's body its wings reach as it takes off (each wing reaches out some 9 blocks). */
     private static final double WING_CLEAR = 11;
     /** Below this health the sword waits: the dragon bites and breathes at whoever stands by its head. */
@@ -1294,6 +1296,14 @@ final class DragonRunner extends RunnerBase {
         }
         int depth = pitGroundY - feet.getY();
         EnderDragon dragon = dragon(level);
+        // The bed hole near, and no perched head over it: a block of the pit already dug.
+        if (depth <= 0 && hole != null && holeDug && !perched(dragon) && !breathOn(level, hole)
+                && hole.distSqr(feet) <= 4 * 4 && level.getBlockState(hole).isAir()) {
+            doing = "enderman, into the hole";
+            unsneak();
+            lookDown(player);
+            return walk(new GoalBlock(hole));
+        }
         if (depth <= 0 && perched(dragon)
                 && horizontalDistanceSqr(dragon.position(), player.position()) < (HEAD_SWING + 1) * (HEAD_SWING + 1)) {
             // No pit where the perched head swings: out from the body first.
@@ -1438,8 +1448,10 @@ final class DragonRunner extends RunnerBase {
     /** The nearest enderman that is set on the player, or creepy and close, within {@link #ENDERMAN_FIGHT}. */
     private EnderMan angryEnderman(Level level, LocalPlayer player) {
         EnderMan nearest = null;
-        double best = ENDERMAN_FIGHT * ENDERMAN_FIGHT;
-        for (EnderMan enderman : level.getEntitiesOfClass(EnderMan.class, player.getBoundingBox().inflate(ENDERMAN_FIGHT))) {
+        // With the dragon off its perch there is time to get down early: an enderman crosses this in a teleport or two.
+        double early = perched(dragon(level)) ? PIT_EARLY : PIT_FLYING;
+        double best = Math.max(ENDERMAN_FIGHT, early) * Math.max(ENDERMAN_FIGHT, early);
+        for (EnderMan enderman : level.getEntitiesOfClass(EnderMan.class, player.getBoundingBox().inflate(Math.max(ENDERMAN_FIGHT, early)))) {
             if (!enderman.isCreepy() || !enderman.isAlive()) continue;
             double d = enderman.distanceToSqr(player);
             // Creepy is any target, the dragon too (its breath hurts them), and hitting one that isn't after us
@@ -1447,7 +1459,7 @@ final class DragonRunner extends RunnerBase {
             // the damage source of the player's last hurt.
             // A creepy one close by is reason enough to get down the pit (that angers nothing); it is only hit
             // once plainly after us (see hostile).
-            if (!hostile(enderman, player) && d > PIT_EARLY * PIT_EARLY) continue;
+            if (!hostile(enderman, player) ? d > early * early : d > ENDERMAN_FIGHT * ENDERMAN_FIGHT) continue;
             if (d < best) {
                 best = d;
                 nearest = enderman;
