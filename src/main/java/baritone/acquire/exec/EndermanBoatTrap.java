@@ -84,6 +84,17 @@ final class EndermanBoatTrap {
 
     /** One tick of the trap against {@code enderman}. */
     Step tick(EnderMan enderman) {
+        Step step = decide(enderman);
+        if (Boolean.getBoolean("dih.combat.trace") && ctx.world().getGameTime() % 10 == 0) {
+            LocalPlayer p = ctx.player();
+            System.out.println("[BoatTrap] " + step.kind() + " givenUp " + givenUp + " boat " + boatId + " hasBoat " + hasBoat()
+                    + " d " + Math.round(p.distanceTo(enderman) * 10) / 10.0 + " ground " + p.onGround() + " hurt " + p.hurtTime
+                    + " near " + enderNear(p, MIN_SET_DISTANCE) + " place " + placeTicks + " lure " + lureTicks);
+        }
+        return step;
+    }
+
+    private Step decide(EnderMan enderman) {
         LocalPlayer player = ctx.player();
         AbstractBoat boat = boat();
         // Caught: it can't teleport out. Hit it, crits when the jump is free.
