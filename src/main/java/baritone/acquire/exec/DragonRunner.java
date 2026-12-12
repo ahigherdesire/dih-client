@@ -60,7 +60,7 @@ final class DragonRunner extends RunnerBase {
     /** Health (half hearts) to keep after a blast, the worst case: 3 hearts, and one more for the fire it starts. */
     private static final float BLAST_MARGIN = 8;
     /** Health a blast must leave at least: a fireball, an enderman or the next flame can follow it. */
-    private static final float AFTER_BLAST = 12;
+    private static final float AFTER_BLAST = 10;
     /** How near a blast may come to an enderman: a hurt one turns on whoever is about. */
     private static final double BLAST_TO_ENDERMAN = 12;
     /** A bed further than this from the dragon's head hardly hurts it. */
@@ -88,6 +88,8 @@ final class DragonRunner extends RunnerBase {
     private static final double HEAD_CLEAR = 7;
     /** How far from a perched dragon's head to keep out of the hole: it swings a few blocks as the dragon looks round. */
     private static final double PERCHED_HEAD_CLEAR = 5;
+    /** How far from a dragon's body its wings reach as it takes off (each wing reaches out some 9 blocks). */
+    private static final double WING_CLEAR = 11;
     /** Below this health the sword waits: the dragon bites and breathes at whoever stands by its head. */
     private static final float SWORD_HEALTH = 12;
 
@@ -213,7 +215,18 @@ final class DragonRunner extends RunnerBase {
             fightingEnderman = false;
         }
 
-        // A dragon that isn't perched hurts what its head and wings touch: never stand near it then.
+        // A dragon that isn't perched hurts what its head touches and throws what its wings touch: never stand near
+        // it then, the body least of all as it takes off from the portal.
+        boolean takingOff = dragon != null && dragon.getPhaseManager().getCurrentPhase().getPhase()
+                == net.minecraft.world.entity.boss.enderdragon.phases.EnderDragonPhase.TAKEOFF;
+        if (takingOff && horizontalDistanceSqr(dragon.position(), player.position()) < WING_CLEAR * WING_CLEAR) {
+            bed = null;
+            unsneak();
+            stopBreaking();
+            lookDown(player);
+            doing = "clear of the wings";
+            return walk(new GoalRunAway((int) WING_CLEAR + 2, dragon.blockPosition()));
+        }
         if (dragon != null && !perched(dragon) && dragon.head.distanceToSqr(player) < HEAD_CLEAR * HEAD_CLEAR) {
             bed = null;
             unsneak();
@@ -489,11 +502,14 @@ final class DragonRunner extends RunnerBase {
 
     /** End stone to stand on, off the portal, and out of reach of the flame's cloud and every other at their widest. */
     private boolean waitable(Level level, BlockPos spot, Vec3 flame) {
+        EnderDragon dragon = dragon(level);
         if (!level.getBlockState(spot.below()).is(Blocks.END_STONE)) return false;
         if (!level.getBlockState(spot).isAir() || !level.getBlockState(spot.above()).isAir()) return false;
         if (podium != null && spot.distSqr(new BlockPos(podium.getX(), spot.getY(), podium.getZ())) < 4 * 4) return false;
         Vec3 at = Vec3.atBottomCenterOf(spot);
         if (horizontalDistanceSqr(flame, at) < FLAME_CLEAR * FLAME_CLEAR) return false;
+        // The perch can end with this flame: taking off, the wings throw what is near the body high into the air.
+        if (dragon != null && horizontalDistanceSqr(dragon.position(), at) < WING_CLEAR * WING_CLEAR) return false;
         for (AreaEffectCloud cloud : level.getEntitiesOfClass(AreaEffectCloud.class, new AABB(spot).inflate(12))) {
             double reach = Math.max(7, cloud.getRadius()) + 1.5;
             if (horizontalDistanceSqr(cloud.position(), at) < reach * reach) return false;
