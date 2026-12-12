@@ -477,7 +477,8 @@ final class DragonRunner extends RunnerBase {
                     boolean roaring = dragon.getPhaseManager().getCurrentPhase().getPhase()
                             == net.minecraft.world.entity.boss.enderdragon.phases.EnderDragonPhase.SITTING_ATTACKING
                             && hole != null && Vec3.atBottomCenterOf(hole).distanceTo(player.position()) > 1.5;
-                    if (hasBed() && holeDug && !inHole && bed == null && !breathOn(level, hole) && !headOverHole && !roaring) {
+                    if (hasBed() && holeDug && !inHole && bed == null && !breathOn(level, hole) && !headOverHole && !roaring
+                            && !lastFlame(dragon)) {
                         doing = "to hole";
                         lookDown(player);
                         if (calcFailed) holeDug = false;
@@ -741,6 +742,11 @@ final class DragonRunner extends RunnerBase {
         return new GoalBlock(hole);
     }
 
+    /** The perch's fourth flame, after which the dragon takes off. */
+    private boolean lastFlame(EnderDragon dragon) {
+        return flames >= 4 && breathing(dragon);
+    }
+
     /** Whether {@code at} lies in front of a perched dragon's head, the way it flies off: within 50 degrees, 30 out. */
     private static boolean inTakeoffPath(EnderDragon dragon, Vec3 at) {
         if (!perched(dragon)) return false;
@@ -816,7 +822,9 @@ final class DragonRunner extends RunnerBase {
     private Result fight(EnderDragon dragon, LocalPlayer player) {
         EnderDragonPart head = dragon.head;
         boolean inHole = hole != null && ctx.playerFeet().equals(hole);
-        if (hasBed() && (inHole || !holeDug)) {
+        // The fourth flame ends the perch: the dragon lifts off along its head, the wings throwing what is near.
+        // Out of the hole for a spot past them and out of its way before then.
+        if (hasBed() && (inHole || !holeDug) && !lastFlame(dragon)) {
             boolean still = player.onGround() && player.getDeltaMovement().horizontalDistanceSqr() < 1e-4
                     && (!sneaking || player.isCrouching());
             if (bed != null) return still ? detonate(dragon, player) : Result.pause();
