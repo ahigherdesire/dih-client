@@ -1,5 +1,6 @@
 package baritone.acquire.exec;
 
+import baritone.api.pathing.goals.Goal;
 import baritone.api.pathing.goals.GoalBlock;
 import baritone.api.pathing.goals.GoalNear;
 import baritone.api.pathing.goals.GoalRunAway;
@@ -369,7 +370,8 @@ final class DragonRunner extends RunnerBase {
                 if (flameEscape == null || horizontalDistanceSqr(flame, Vec3.atBottomCenterOf(flameEscape)) < FLAME_CLEAR * FLAME_CLEAR) {
                     flameEscape = escape(level, player, flame, FLAME_CLEAR);
                 }
-                return walk(flameEscape == null ? new GoalRunAway((int) FLAME_CLEAR + 2, BlockPos.containing(flame))
+                Goal round = flameEscape == null ? null : roundTheBody(dragon, player, Vec3.atBottomCenterOf(flameEscape));
+                return walk(round != null ? round : flameEscape == null ? new GoalRunAway((int) FLAME_CLEAR + 2, BlockPos.containing(flame))
                         : new GoalXZ(flameEscape.getX(), flameEscape.getZ()));
             }
             if (flame == null) flameEscape = null;
@@ -461,7 +463,8 @@ final class DragonRunner extends RunnerBase {
                         doing = "to hole";
                         lookDown(player);
                         if (calcFailed) holeDug = false;
-                        return walk(new GoalBlock(hole));
+                        Goal round = roundTheBody(dragon, player, Vec3.atBottomCenterOf(hole));
+                        return walk(round != null ? round : new GoalBlock(hole));
                     }
                     doing = "fight";
                     return fight(dragon, player);
@@ -685,6 +688,37 @@ final class DragonRunner extends RunnerBase {
         return dx * dx + dz * dz;
     }
 
+    /**
+     * With the dragon perched, the way to {@code to} round its body rather than across it: a step along the ring
+     * past the head's swing, toward {@code to}. Null when the straight walk keeps clear (or the player is inside the
+     * swing already, where only out is right).
+     */
+    private static Goal roundTheBody(EnderDragon dragon, LocalPlayer player, Vec3 to) {
+        if (!perched(dragon)) return null;
+        Vec3 body = dragon.position();
+        double pr = Math.sqrt(horizontalDistanceSqr(body, player.position()));
+        if (pr < HEAD_SWING - 1 || !passes(player.position(), to, body, HEAD_SWING - 0.5)) return null;
+        double pa = Math.atan2(player.getZ() - body.z, player.getX() - body.x);
+        double ta = Math.atan2(to.z - body.z, to.x - body.x);
+        double turn = Math.atan2(Math.sin(ta - pa), Math.cos(ta - pa));
+        double a = pa + Math.copySign(Math.min(Math.abs(turn), Math.toRadians(35)), turn);
+        double r = Math.max(HEAD_SWING + 1.5, pr);
+        return new GoalXZ((int) Math.round(body.x + Math.cos(a) * r), (int) Math.round(body.z + Math.sin(a) * r));
+    }
+
+    /** A spot {@code distance} out from the dragon's body, straight past the player. */
+    private static Goal outFromBody(EnderDragon dragon, LocalPlayer player, double distance) {
+        double dx = player.getX() - dragon.getX();
+        double dz = player.getZ() - dragon.getZ();
+        double l = Math.sqrt(dx * dx + dz * dz);
+        if (l < 1e-3) {
+            dx = 1;
+            dz = 0;
+            l = 1;
+        }
+        return new GoalXZ((int) Math.round(dragon.getX() + dx / l * distance), (int) Math.round(dragon.getZ() + dz / l * distance));
+    }
+
     /** Whether the straight way from {@code from} to {@code to} comes within {@code r} of {@code point}, flat. */
     private static boolean passes(Vec3 from, Vec3 to, Vec3 point, double r) {
         double ax = to.x - from.x, az = to.z - from.z;
@@ -763,7 +797,8 @@ final class DragonRunner extends RunnerBase {
             if (flameWait == null || !waitable(ctx.world(), flameWait, flame)) flameWait = flameWaitSpot(ctx.world(), head, flame);
             if (flameWait != null && !ctx.playerFeet().equals(flameWait)) {
                 lookDown(player);
-                return walk(new GoalBlock(flameWait));
+                Goal round = roundTheBody(dragon, player, Vec3.atBottomCenterOf(flameWait));
+                return walk(round != null ? round : new GoalBlock(flameWait));
             }
             if (flameWait == null && horizontalDistanceSqr(flame, player.position()) < FLAME_CLEAR * FLAME_CLEAR) {
                 lookDown(player);
@@ -780,7 +815,8 @@ final class DragonRunner extends RunnerBase {
             boolean nearBody = horizontalDistanceSqr(dragon.position(), player.position()) < HEAD_SWING * HEAD_SWING;
             if (nearBody || head.distanceToSqr(player) < PERCHED_HEAD_CLEAR * PERCHED_HEAD_CLEAR) {
                 lookDown(player);
-                return walk(new GoalRunAway((int) HEAD_SWING + 1, nearBody ? dragon.blockPosition() : head.blockPosition()));
+                // Straight out from the body: running from the head alone can run in past the body.
+                return walk(outFromBody(dragon, player, HEAD_SWING + (nearBody ? 2 : 4)));
             }
             safeLook(head.getBoundingBox().getCenter(), player);
             return Result.pause();
@@ -1123,6 +1159,15 @@ final class DragonRunner extends RunnerBase {
             pitGroundY = hole != null && feet.equals(hole) ? feet.getY() + 1 : feet.getY();
         }
         int depth = pitGroundY - feet.getY();
+        EnderDragon dragon = dragon(level);
+        if (depth <= 0 && perched(dragon)
+                && horizontalDistanceSqr(dragon.position(), player.position()) < (HEAD_SWING + 1) * (HEAD_SWING + 1)) {
+            // No pit where the perched head swings: out from the body first.
+            pitGroundY = null;
+            doing = "enderman, out of the head's way";
+            lookDown(player);
+            return walk(outFromBody(dragon, player, HEAD_SWING + 3));
+        }
         if (depth < 2) {
             BlockPos below = feet.below();
             boolean diggable = level.getBlockState(below).is(Blocks.END_STONE)
