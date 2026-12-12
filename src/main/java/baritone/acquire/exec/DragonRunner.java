@@ -54,7 +54,11 @@ final class DragonRunner extends RunnerBase {
     private enum State { TO_ISLAND, POST, DIG, WAIT }
 
     /** Where to wait, as a distance from the exit portal's middle. */
-    private static final int POST_DISTANCE = 8;
+    /**
+     * How far from the portal's middle to wait, the hole one block in from there. A perched dragon points its head at
+     * the player, about 6.5 out: nearer, the head rests over the hole and hits for ten on the way in.
+     */
+    private static final int POST_DISTANCE = 10;
     /** Bed explosions: power 5 in the End, reaching twice that. */
     static final float BED_POWER = 5;
     /** Health (half hearts) to keep after a blast, the worst case: 3 hearts, and one more for the fire it starts. */
@@ -209,13 +213,32 @@ final class DragonRunner extends RunnerBase {
         boolean wingsLow = current == net.minecraft.world.entity.boss.enderdragon.phases.EnderDragonPhase.TAKEOFF
                 || (current == net.minecraft.world.entity.boss.enderdragon.phases.EnderDragonPhase.LANDING
                 && dragon.getY() < player.getY() + 12);
-        if (wingsLow && horizontalDistanceSqr(dragon.position(), player.position()) < WING_CLEAR * WING_CLEAR) {
-            bed = null;
-            unsneak();
-            stopBreaking();
-            lookDown(player);
+        if (wingsLow && podium != null) {
+            // Round the portal, not the body, which wanders as it comes down: a fixed spot, out of their reach.
+            Vec3 centre = Vec3.atBottomCenterOf(podium);
+            double dx = player.getX() - centre.x;
+            double dz = player.getZ() - centre.z;
+            double length = Math.sqrt(dx * dx + dz * dz);
+            boolean nearBody = horizontalDistanceSqr(dragon.position(), player.position()) < WING_CLEAR * WING_CLEAR;
+            if (length < WING_CLEAR + 2 || nearBody) {
+                if (length < 0.5) {
+                    dx = 1;
+                    dz = 0;
+                    length = 1;
+                }
+                bed = null;
+                unsneak();
+                stopBreaking();
+                lookDown(player);
+                doing = "clear of the wings";
+                double out = Math.max(WING_CLEAR + 3, length + (nearBody ? 4 : 0));
+                return walk(new GoalXZ((int) Math.round(centre.x + dx / length * out),
+                        (int) Math.round(centre.z + dz / length * out)));
+            }
+            // Out of reach: wait there until it sits.
             doing = "clear of the wings";
-            return walk(new GoalRunAway((int) WING_CLEAR + 2, dragon.blockPosition()));
+            lookDown(player);
+            return Result.pause();
         }
         if (dragon != null && !perched(dragon) && dragon.head.distanceToSqr(player) < HEAD_CLEAR * HEAD_CLEAR) {
             bed = null;
@@ -379,7 +402,8 @@ final class DragonRunner extends RunnerBase {
                 if (perched(dragon)) {
                     // Into the hole for the beds, once the flame's cloud is off it: the dragon turns its head to
                     // the player while it looks about, so the head comes over the hole.
-                    if (hasBed() && holeDug && !inHole && bed == null && !breathOn(level, hole)) {
+                    boolean headOverHole = hole != null && horizontalDistanceSqr(dragon.head.position(), Vec3.atBottomCenterOf(hole)) < 2.5 * 2.5;
+                    if (hasBed() && holeDug && !inHole && bed == null && !breathOn(level, hole) && !headOverHole) {
                         doing = "to hole";
                         lookDown(player);
                         if (calcFailed) holeDug = false;
