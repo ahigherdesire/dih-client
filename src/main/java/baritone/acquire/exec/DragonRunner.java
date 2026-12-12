@@ -389,6 +389,12 @@ final class DragonRunner extends RunnerBase {
             if (flame == null) flameEscape = null;
         }
 
+        // Beds left standing: back while the dragon is off and away, whatever the state.
+        if (state != State.TO_ISLAND) {
+            Result fetch = fetchStrayBed(level, dragon);
+            if (fetch != null) return fetch;
+        }
+
         switch (state) {
             case TO_ISLAND -> {
                 BlockPos feet = ctx.playerFeet();
@@ -482,8 +488,6 @@ final class DragonRunner extends RunnerBase {
                 }
                 dropBed();
                 unsneak();
-                Result fetch = fetchStrayBed(level, dragon);
-                if (fetch != null) return fetch;
                 doing = "wait";
                 if (!feet.equals(stand)) {
                     // Out of the hole, or back from the sword or a dodge: to the stand again.
@@ -954,7 +958,7 @@ final class DragonRunner extends RunnerBase {
                 + (stand == null ? "" : " stand " + stand.toShortString()) + (hole == null ? "" : " hole " + hole.toShortString()
                 + (holeDug ? " dug" : "")) + " health "
                 + Math.round(health(player)) + " dragon " + phase + " " + (dragon == null ? "" : Math.round(dragon.getHealth()))
-                + " head " + head + " flames " + flames + " beds " + beds + " hits " + hits + (noBed.isEmpty() ? "" : " nobed: " + noBed));
+                + " head " + head + " flames " + flames + " beds " + beds + " hits " + hits + " held " + bedCount() + " stray " + strayBeds.size() + (noBed.isEmpty() ? "" : " nobed: " + noBed));
     }
 
     /** Swings at the dragon's head when in reach and the sword is ready; walks under it otherwise. */
@@ -993,6 +997,7 @@ final class DragonRunner extends RunnerBase {
         x.lookAt(top, true);
         if (use(new BlockHitResult(top, Direction.UP, support, false), InteractionHand.MAIN_HAND)) {
             bed = spot.foot();
+            if (trace()) System.out.println("[DragonRunner] placed a bed at " + bed.toShortString() + ", " + bedCount() + " in hand");
             bedTicks = 0;
         }
         return Result.pause();
@@ -1000,7 +1005,10 @@ final class DragonRunner extends RunnerBase {
 
     /** Forgets the bed placed, keeping it in mind to fetch back if it is still standing. */
     private void dropBed() {
-        if (bed != null) strayBeds.add(bed);
+        if (bed != null) {
+            strayBeds.add(bed);
+            if (trace()) System.out.println("[DragonRunner] left the bed at " + bed.toShortString() + " doing " + doing);
+        }
         bed = null;
     }
 
@@ -1009,7 +1017,7 @@ final class DragonRunner extends RunnerBase {
      * then a walk over where it stood for the dropped item. Null when there is none to fetch.
      */
     private Result fetchStrayBed(Level level, EnderDragon dragon) {
-        if (dragon != null && (perched(dragon) || dragon.distanceToSqr(ctx.player()) < 32 * 32)) {
+        if (dragon != null && (perched(dragon) || dragon.distanceToSqr(ctx.player()) < 24 * 24)) {
             stopBreaking();
             return null;
         }
@@ -1429,6 +1437,13 @@ final class DragonRunner extends RunnerBase {
 
     private static boolean perched(EnderDragon dragon) {
         return dragon != null && dragon.getPhaseManager().getCurrentPhase().isSitting();
+    }
+
+    private int bedCount() {
+        int n = 0;
+        var inv = ctx.player().getInventory();
+        for (int i = 0; i < inv.getContainerSize(); i++) if (inv.getItem(i).getItem() instanceof BedItem) n += inv.getItem(i).getCount();
+        return n;
     }
 
     private boolean hasBed() {
