@@ -65,7 +65,7 @@ final class DragonRunner extends RunnerBase {
     /** Health (half hearts) to keep after a blast, the worst case: 3 hearts, and one more for the fire it starts. */
     private static final float BLAST_MARGIN = 6;
     /** Health a blast must leave at least: a hit from the head (10) or an enderman (7) can follow it. */
-    private static final float AFTER_BLAST = 11;
+    private static final float AFTER_BLAST = 10;
     /** A bed further than this from the dragon's head hardly hurts it. */
     private static final double BED_TO_HEAD = 4.5;
     /** Dragon breath this close gets walked away from. */
@@ -378,6 +378,9 @@ final class DragonRunner extends RunnerBase {
                     flameEscape = escape(level, player, flame, FLAME_CLEAR);
                 }
                 Goal round = flameEscape == null ? null : roundTheBody(dragon, player, Vec3.atBottomCenterOf(flameEscape));
+                // Not round by way of the flame's own ground.
+                if (round instanceof GoalXZ step && horizontalDistanceSqr(flame, new Vec3(step.getX() + 0.5, 0, step.getZ() + 0.5))
+                        < FLAME_CLEAR * FLAME_CLEAR) round = null;
                 return walk(round != null ? round : flameEscape == null ? new GoalRunAway((int) FLAME_CLEAR + 2, BlockPos.containing(flame))
                         : new GoalXZ(flameEscape.getX(), flameEscape.getZ()));
             }
@@ -574,7 +577,8 @@ final class DragonRunner extends RunnerBase {
                 if (danger != null && horizontalDistanceSqr(danger, Vec3.atBottomCenterOf(spot)) < (dangerReach + 1) * (dangerReach + 1)) continue;
                 // Short walks first, and none that cross a cloud on the way.
                 double cost = distance + (crossesBreath(level, player.position(), Vec3.atBottomCenterOf(spot)) ? 20 : 0)
-                        + (sitting && passes(player.position(), Vec3.atBottomCenterOf(spot), dragon.position(), HEAD_SWING - 2) ? 20 : 0);
+                        + (sitting && passes(player.position(), Vec3.atBottomCenterOf(spot), dragon.position(), HEAD_SWING - 2) ? 20 : 0)
+                        + (danger != null && passes(player.position(), Vec3.atBottomCenterOf(spot), danger, dangerReach - 1) ? 20 : 0);
                 if (cost < bestCost) {
                     bestCost = cost;
                     best = spot;

@@ -1317,7 +1317,7 @@ A speedrun takes the route speedrunners do: 5 beds first instead of armour, a st
 and 12 pearls instead of 7 and 16, and 32 blocks for the End. It blows the dragon up with beds while it perches,
 from a one-deep hole by the exit portal, crouched, between the dragon's flames. Each blast is worked out first with
 the game's own explosion maths. A bed is only set off when the damage leaves you 3 hearts to spare for a wrong guess
-and at least 5.5 hearts after it, enough to take a hit from the dragon's head (armour not counted). Only once the beds run out
+and at least 5 hearts after it, which natural regeneration tops up before the head comes round again (armour not counted). Only once the beds run out
 does it hit the dragon's head with the sword.
 The status line shows the run timer, which only counts while the run goes.
 
