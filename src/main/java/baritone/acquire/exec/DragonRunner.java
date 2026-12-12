@@ -124,6 +124,8 @@ final class DragonRunner extends RunnerBase {
     /** The dragon's phase last tick and how many ticks it has lasted, to see the flame coming. */
     private Object lastPhase;
     private int phaseTicks;
+    /** Flames so far this perch: the dragon takes off after the fourth. */
+    private int flames;
     private BlockPos flameEscape;
     /** Where to wait out a perched dragon's flame, near the head. */
     private BlockPos flameWait;
@@ -259,6 +261,8 @@ final class DragonRunner extends RunnerBase {
             if (phase != lastPhase) {
                 lastPhase = phase;
                 phaseTicks = 0;
+                if (!perched(dragon)) flames = 0;
+                else if (phase == net.minecraft.world.entity.boss.enderdragon.phases.EnderDragonPhase.SITTING_FLAMING) flames++;
             } else {
                 phaseTicks++;
             }
@@ -491,7 +495,10 @@ final class DragonRunner extends RunnerBase {
                 int top = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, x, z);
                 if (Math.abs(top - y) > 3) continue;
                 BlockPos spot = new BlockPos(x, top, z);
-                double d = horizontalDistanceSqr(head.position(), Vec3.atBottomCenterOf(spot));
+                // Nearest the hole, to be back in it in the second and a half between this flame and the next roar;
+                // with no hole, nearest the head, for the beds from the ground.
+                Vec3 to = hole != null && holeDug ? Vec3.atBottomCenterOf(hole) : head.position();
+                double d = horizontalDistanceSqr(to, Vec3.atBottomCenterOf(spot));
                 if (d >= bestDistance || !waitable(level, spot, flame)) continue;
                 bestDistance = d;
                 best = spot;
@@ -508,8 +515,8 @@ final class DragonRunner extends RunnerBase {
         if (podium != null && spot.distSqr(new BlockPos(podium.getX(), spot.getY(), podium.getZ())) < 4 * 4) return false;
         Vec3 at = Vec3.atBottomCenterOf(spot);
         if (horizontalDistanceSqr(flame, at) < FLAME_CLEAR * FLAME_CLEAR) return false;
-        // The perch can end with this flame: taking off, the wings throw what is near the body high into the air.
-        if (dragon != null && horizontalDistanceSqr(dragon.position(), at) < WING_CLEAR * WING_CLEAR) return false;
+        // From the third flame the perch can end with it: taking off, the wings throw what is near the body high.
+        if (dragon != null && flames >= 3 && horizontalDistanceSqr(dragon.position(), at) < WING_CLEAR * WING_CLEAR) return false;
         for (AreaEffectCloud cloud : level.getEntitiesOfClass(AreaEffectCloud.class, new AABB(spot).inflate(12))) {
             double reach = Math.max(7, cloud.getRadius()) + 1.5;
             if (horizontalDistanceSqr(cloud.position(), at) < reach * reach) return false;
@@ -676,7 +683,7 @@ final class DragonRunner extends RunnerBase {
                 + (stand == null ? "" : " stand " + stand.toShortString()) + (hole == null ? "" : " hole " + hole.toShortString()
                 + (holeDug ? " dug" : "")) + " health "
                 + Math.round(health(player)) + " dragon " + phase + " " + (dragon == null ? "" : Math.round(dragon.getHealth()))
-                + " head " + head + " beds " + beds + " hits " + hits + (noBed.isEmpty() ? "" : " nobed: " + noBed));
+                + " head " + head + " flames " + flames + " beds " + beds + " hits " + hits + (noBed.isEmpty() ? "" : " nobed: " + noBed));
     }
 
     /** Swings at the dragon's head when in reach and the sword is ready; walks under it otherwise. */
