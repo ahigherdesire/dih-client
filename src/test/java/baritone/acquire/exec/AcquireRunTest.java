@@ -54,10 +54,10 @@ final class AcquireRunTest {
     }
 
     /** Logs, then the End: a plan whose second step has no runner yet. */
-    static Plan logsThenEnd() {
+    static Plan logsThenEgg() {
         return new Plan("minecraft:end_stone", 1, List.of(
                 mineLogs(3),
-                new Step.Travel(Location.STRONGHOLD, Location.END, Map.of("minecraft:ender_eye", 12)),
+                new Step.CollectEgg(1),
                 new Step.Mine(List.of("minecraft:end_stone"), "minecraft:end_stone", 1, ToolReq.NONE, 1),
                 new Step.Mine(List.of("minecraft:end_stone"), "minecraft:end_stone", 1, ToolReq.NONE, 1)
         ), List.of(), 100);
@@ -65,24 +65,28 @@ final class AcquireRunTest {
 
     @Test
     void stopsHonestlyAtTheFirstStepWithoutARunner() {
-        AcquireRun run = new AcquireRun("minecraft:end_stone", 1, logsThenEnd());
+        AcquireRun run = new AcquireRun("minecraft:end_stone", 1, logsThenEgg());
         assertEquals(0, run.advance(inv(Map.of())));
         assertNull(run.blocked(), "mining logs has a runner");
         // A step with no item is never "already done": the trip is not skipped.
         assertEquals(1, run.advance(inv(Map.of(LOG, 3))));
         String blocked = run.blocked();
-        assertTrue(blocked != null && blocked.contains("step 2/4") && blocked.contains("the End")
+        assertTrue(blocked != null && blocked.contains("step 2/4") && blocked.contains("dragon egg")
                 && blocked.contains("isn't built yet"), blocked);
         assertEquals(0, run.replans(), "no re-plans burned");
     }
 
     @Test
     void everyNewStepSaysWhatIsMissing() {
+        assertTrue(AcquireRun.unsupported(new Step.CollectEgg(1)) != null, "collecting the egg isn't built");
         for (Step step : List.of(new Step.Travel(Location.STRONGHOLD, Location.END, Map.of()), new Step.Locate(Location.STRONGHOLD),
                 new Step.SlayDragon(), new Step.CollectEgg(1))) {
-            assertTrue(AcquireRun.unsupported(step) != null, step.describe());
             assertFalse(AcquireRun.met(step, inv(Map.of())), step.describe() + " is never already done");
         }
+        // The speedrun's end: the stronghold, its portal and the dragon all have runners.
+        assertNull(AcquireRun.unsupported(new Step.Travel(Location.STRONGHOLD, Location.END, Map.of())), "the End portal runs");
+        assertNull(AcquireRun.unsupported(new Step.Locate(Location.STRONGHOLD)), "finding a stronghold runs");
+        assertNull(AcquireRun.unsupported(new Step.SlayDragon()), "the dragon fight runs");
         assertNull(AcquireRun.unsupported(mineLogs(1)));
         assertNull(AcquireRun.unsupported(new Step.Locate(Location.FORTRESS)), "finding a fortress runs");
         assertNull(AcquireRun.unsupported(new Step.Travel(Location.OVERWORLD, Location.NETHER, Map.of("minecraft:obsidian", 10))),
