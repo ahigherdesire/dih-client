@@ -106,12 +106,18 @@ final class EndermanBoatTrap {
             if (!hasBoat()) return Step.NOT_USED;
             double d = player.distanceTo(enderman);
             // Too close, or already at us: no time to set it.
-            if (d < MIN_SET_DISTANCE || d > MAX_SET_DISTANCE || !player.onGround()) {
+            if (d < MIN_SET_DISTANCE || d > MAX_SET_DISTANCE || !player.onGround() || player.hurtTime > 0
+                    || enderNear(player, MIN_SET_DISTANCE)) {
                 return Step.NOT_USED;
             }
             return place(player, enderman);
         }
-        // Set: look it in the eyes to bring it on, and keep the boat between us.
+        // Set: look it in the eyes to bring it on, and keep the boat between us. Hurt, or one at us outside the
+        // boat (it came round, or another one did): no standing still for it, fight.
+        if (player.hurtTime > 0 || enderNear(player, 2.5)) {
+            givenUp = true;
+            return Step.NOT_USED;
+        }
         if (++lureTicks > LURE_TICKS) {
             givenUp = true;
             return Step.NOT_USED;
@@ -139,6 +145,7 @@ final class EndermanBoatTrap {
         // A boat that came down: the trap is set.
         for (AbstractBoat b : level.getEntitiesOfClass(AbstractBoat.class, new AABB(spot).inflate(2))) {
             if (b.getPassengers().isEmpty()) {
+                if (boatId != b.getId()) x.logDirect("Boat down for the enderman.");
                 boatId = b.getId();
                 boatAt = spot;
                 lureTicks = 0;
@@ -202,6 +209,14 @@ final class EndermanBoatTrap {
         boatAt = null;
         breakTicks = 0;
         return null;
+    }
+
+    /** An enderman not sitting in a boat within {@code distance} of the player. */
+    private boolean enderNear(LocalPlayer player, double distance) {
+        for (EnderMan e : ctx.world().getEntitiesOfClass(EnderMan.class, player.getBoundingBox().inflate(distance))) {
+            if (e.isAlive() && !(e.getVehicle() instanceof AbstractBoat) && e.distanceTo(player) <= distance) return true;
+        }
+        return false;
     }
 
     private void selectSword(LocalPlayer player) {
