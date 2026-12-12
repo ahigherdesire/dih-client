@@ -84,8 +84,9 @@ public final class SpeedrunEndGameTest implements FabricClientGameTest {
             System.out.println("[SpeedrunEndGameTest] portal room at " + room.toShortString());
             // On the ground 40 blocks off the room (spreadplayers with no spread places nobody).
             int startX = room.getX() + 40, startZ = room.getZ() + 40;
-            int startY = world.getServer().computeOnServer(server -> server.overworld().getHeight(
-                    net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, startX, startZ));
+            // The chunk loaded first: an unloaded one reads as no ground at all.
+            int startY = world.getServer().computeOnServer(server -> server.overworld().getChunk(startX >> 4, startZ >> 4)
+                    .getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, startX & 15, startZ & 15) + 1);
             for (String command : List.of(
                     "/gamerule doDaylightCycle false",
                     "/time set 1000",
