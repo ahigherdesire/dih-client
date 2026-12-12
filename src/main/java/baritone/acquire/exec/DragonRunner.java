@@ -95,8 +95,6 @@ final class DragonRunner extends RunnerBase {
     private static final double HEAD_SWING = 10.5;
     /** Ticks to stay down in a pit after the last sign of an angry enderman. */
     private static final int PIT_CALM_TICKS = 60;
-    /** How near a creepy enderman may come before the pit is dug: digging two blocks takes two seconds or more. */
-    private static final double PIT_EARLY = 6;
     /** How near a creepy enderman sends the player down a pit while the dragon flies. */
     private static final double PIT_FLYING = 16;
     /** How far from a dragon's body its wings reach as it takes off (each wing reaches out some 9 blocks). */
@@ -177,8 +175,6 @@ final class DragonRunner extends RunnerBase {
         baritone.guardian.GuardianProcess.mobsHandledElsewhere(player.tickCount);
         if (++ticks % 20 == 0 && trace()) trace(dragon, player);
         releaseStep(); // pressed again below if still walking out of fire
-        // Walks look at the ground: a level look along the way meets an enderman's eyes sooner or later.
-        baritone.behavior.LookBehavior.holdPitch(70, 300);
         noteHurt(player);
         if (trace()) {
             traceHurt(level, player);
@@ -1551,7 +1547,8 @@ final class DragonRunner extends RunnerBase {
     private EnderMan angryEnderman(Level level, LocalPlayer player) {
         EnderMan nearest = null;
         // With the dragon off its perch there is time to get down early: an enderman crosses this in a teleport or two.
-        double early = perched(dragon(level)) ? PIT_EARLY : PIT_FLYING;
+        // Perched, only one plainly after us: a pit dug for every enderman that comes near costs the perch.
+        double early = perched(dragon(level)) ? 0 : PIT_FLYING;
         double best = Math.max(ENDERMAN_FIGHT, early) * Math.max(ENDERMAN_FIGHT, early);
         for (EnderMan enderman : level.getEntitiesOfClass(EnderMan.class, player.getBoundingBox().inflate(Math.max(ENDERMAN_FIGHT, early)))) {
             if (!enderman.isCreepy() || !enderman.isAlive()) continue;

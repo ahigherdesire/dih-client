@@ -169,7 +169,7 @@ public final class SpeedrunEndGameTest implements FabricClientGameTest {
             }
             float dragonHealth = context.computeOnClient(client -> {
                 for (var e : client.level.entitiesForRendering()) if (e instanceof EnderDragon d) return d.getHealth();
-                return 0F;
+                return Float.NaN; // not in sight
             });
             int bedsLeft = context.computeOnClient(client -> InventoryReader.count(client.player, "minecraft:white_bed"));
             context.takeScreenshot("speedrun-dragon");

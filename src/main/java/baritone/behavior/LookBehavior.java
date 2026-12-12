@@ -34,18 +34,6 @@ import java.util.Optional;
 
 public final class LookBehavior extends Behavior implements ILookBehavior {
 
-    private static volatile float heldPitch;
-    private static volatile long heldPitchUntil;
-
-    /**
-     * For the next {@code millis}, rotations that leave the pitch alone (a walk) hold it at {@code pitch} rather than
-     * levelling it out: looking at the ground keeps the eyes off endermen. Kept up by calling again; lapses by itself.
-     */
-    public static void holdPitch(float pitch, long millis) {
-        heldPitch = pitch;
-        heldPitchUntil = System.currentTimeMillis() + millis;
-    }
-
     /**
      * The current look target, may be {@code null}.
      */
@@ -229,7 +217,7 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
             // In other words, the target doesn't care about the pitch, so it used playerRotations().getPitch()
             // and it's safe to adjust it to a normal level
             if (desiredPitch == prev.getPitch()) {
-                desiredPitch = System.currentTimeMillis() < heldPitchUntil ? heldPitch : nudgeToLevel(desiredPitch);
+                desiredPitch = nudgeToLevel(desiredPitch);
             }
 
             desiredYaw += this.randomYawOffset;
