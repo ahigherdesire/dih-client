@@ -747,16 +747,23 @@ final class DragonRunner extends RunnerBase {
         return flames >= 4 && breathing(dragon);
     }
 
-    /** Whether {@code at} lies in front of a perched dragon's head, the way it flies off: within 50 degrees, 30 out. */
+    /**
+     * Whether {@code at} lies in the band a perched dragon sweeps as it lifts off along its head: ahead of its body
+     * (or level with it), within 30, and nearer the line of flight than its wings reach to the side, with room.
+     */
     private static boolean inTakeoffPath(EnderDragon dragon, Vec3 at) {
         if (!perched(dragon)) return false;
         double fx = dragon.head.getX() - dragon.getX();
         double fz = dragon.head.getZ() - dragon.getZ();
+        double fl = Math.sqrt(fx * fx + fz * fz);
+        if (fl < 1e-3) return false;
+        fx /= fl;
+        fz /= fl;
         double sx = at.x - dragon.getX();
         double sz = at.z - dragon.getZ();
-        double fl = Math.sqrt(fx * fx + fz * fz);
-        double sl = Math.sqrt(sx * sx + sz * sz);
-        return fl > 1e-3 && sl > 1e-3 && sl < 30 && (fx * sx + fz * sz) / (fl * sl) > Math.cos(Math.toRadians(50));
+        double along = sx * fx + sz * fz;
+        double aside = Math.abs(sx * fz - sz * fx);
+        return along > -6 && along < 30 && aside < WING_CLEAR + 3;
     }
 
     /** A spot {@code distance} out from the dragon's body, straight past the player. */
