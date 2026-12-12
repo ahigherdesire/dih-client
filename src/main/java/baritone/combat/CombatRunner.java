@@ -141,9 +141,15 @@ public final class CombatRunner {
                     + " hurtBy " + (player.getLastHurtByMob() == null ? "-" : player.getLastHurtByMob().getType().toShortString()
                     + "#" + player.getLastHurtByMob().getId()) + " " + s);
         }
-        if (move != last) lookTicks = 0;
+        // Jump, wait and strike all look at the same spot: the look is already settled when the fall comes, which
+        // under lag may last a single tick. Anything else starts the look over.
+        if (move != last && !(aimsAtBody(move) && aimsAtBody(last))) lookTicks = 0;
         last = move;
         return apply(player, target, move, aim);
+    }
+
+    private static boolean aimsAtBody(Move move) {
+        return move == Move.JUMP || move == Move.WAIT || move == Move.STRIKE;
     }
 
     /** Lets go of every key the fight holds. */
@@ -174,6 +180,7 @@ public final class CombatRunner {
             case JUMP -> {
                 selectWeapon(player);
                 look(centre);
+                lookTicks++;
                 baritone.getInputOverrideHandler().setInputForceState(Input.JUMP, true);
                 jumping = true;
                 return null;
@@ -181,6 +188,7 @@ public final class CombatRunner {
             case WAIT -> {
                 selectWeapon(player);
                 look(centre);
+                lookTicks++;
                 return null;
             }
             case SHIELD -> {
