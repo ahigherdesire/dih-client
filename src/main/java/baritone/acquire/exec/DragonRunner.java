@@ -168,7 +168,10 @@ final class DragonRunner extends RunnerBase {
         if (++ticks % 20 == 0 && trace()) trace(dragon, player);
         releaseStep(); // pressed again below if still walking out of fire
         noteHurt(player);
-        if (trace()) traceHurt(level, player);
+        if (trace()) {
+            traceHurt(level, player);
+            traceAnger(level, player);
+        }
         if (dragon != null && (dragon.dragonDeathTime > 0 || !dragon.isAlive())) return finish("The dragon is dead.");
         if (podium == null) podium = podium(level);
         if (dragon == null && podium != null && level.getBlockState(podium.offset(1, 0, 1)).is(Blocks.END_PORTAL)) {
@@ -810,6 +813,28 @@ final class DragonRunner extends RunnerBase {
     }
 
     private float lastHealth = -1;
+    /** For the trace: endermen seen creepy, and when each was last looked in the eyes. */
+    private final java.util.Set<Integer> creepySeen = new java.util.HashSet<>();
+    private final java.util.Map<Integer, Integer> staredAt = new java.util.HashMap<>();
+
+    /** Each enderman that turns creepy near, with what the player was doing and whether it was looked at lately. */
+    private void traceAnger(Level level, LocalPlayer player) {
+        Vec3 view = player.getViewVector(1.0F);
+        for (EnderMan e : level.getEntitiesOfClass(EnderMan.class, player.getBoundingBox().inflate(24))) {
+            Vec3 toEyes = new Vec3(e.getX() - player.getX(), e.getEyeY() - player.getEyeY(), e.getZ() - player.getZ());
+            double distance = toEyes.length();
+            if (distance > 1e-3 && view.dot(toEyes.scale(1 / distance)) > 1 - 0.025 / distance && player.hasLineOfSight(e)) {
+                staredAt.put(e.getId(), player.tickCount);
+            }
+            if (e.isCreepy() && creepySeen.add(e.getId())) {
+                Integer last = staredAt.get(e.getId());
+                System.out.println(String.format("[DragonRunner] enderman %d creepy at %.1f, doing %s, pitch %.0f, looked at %s",
+                        e.getId(), distance, doing, player.getXRot(), last == null ? "never" : (player.tickCount - last) + " ticks ago"));
+            } else if (!e.isCreepy()) {
+                creepySeen.remove(e.getId());
+            }
+        }
+    }
     /** The feet height of the ground a pit is dug down from, while one is in use against an enderman. */
     private Integer pitGroundY;
     private int calmTicks;
@@ -1087,7 +1112,6 @@ final class DragonRunner extends RunnerBase {
         return false;
     }
 
-    /** The nearest enderman that is set on the player (screaming, shaking), within {@link #ENDERMAN_FIGHT}. */
     /**
      * One tick of the pit defence: dig down to two below the ground (straight down, end stone only, a floor under it),
      * then hit the enderman's legs whenever they are in reach. Null when no pit can be dug here.
@@ -1232,6 +1256,7 @@ final class DragonRunner extends RunnerBase {
         fightingEnderman = false;
     }
 
+    /** The nearest enderman that is set on the player, or creepy and close, within {@link #ENDERMAN_FIGHT}. */
     private EnderMan angryEnderman(Level level, LocalPlayer player) {
         EnderMan nearest = null;
         double best = ENDERMAN_FIGHT * ENDERMAN_FIGHT;
