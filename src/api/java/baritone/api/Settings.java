@@ -58,6 +58,12 @@ public final class Settings {
     private static final Logger LOGGER = LoggerFactory.getLogger("Baritone");
 
     /**
+     * Find the stronghold as a player would, by throwing eyes of ender and seeing where they cross, rather than from
+     * the integrated server or the world seed (those are the fallback once the eyes run out).
+     */
+    public final Setting<Boolean> strongholdByEyes = new Setting<>(true);
+
+    /**
      * Allow Baritone to break blocks
      */
     public final Setting<Boolean> allowBreak = new Setting<>(true);

@@ -33,8 +33,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The speedrun's End in a real client, on Normal: (1) dropped on the surface 40 blocks from a stronghold's portal room
- * with 12 eyes, {@code #acquire} goes to the End: it digs down to the room, fills the frame and jumps in; (2) dropped
+ * The speedrun's End in a real client, on Normal: (1) dropped on the surface 400 blocks from a stronghold's portal room
+ * with 14 eyes, {@code #acquire} goes to the End: it throws eyes to find the stronghold, digs down to it, finds the
+ * portal room, fills the frame and jumps in; (2) dropped
  * on the main End island with beds, a stone sword and blocks, it kills the dragon. {@code DIH_DRAGON_CRYSTALS=keep}
  * leaves the end crystals up (by default they're removed, so the dragon perches often and the test is quick).
  * {@code DIH_SPEEDRUN_PARTS=stronghold} or {@code dragon} runs one part.
@@ -86,8 +87,10 @@ public final class SpeedrunEndGameTest implements FabricClientGameTest {
             });
             if (room == null) throw new AssertionError("no stronghold portal room found for seed " + SEED);
             System.out.println("[SpeedrunEndGameTest] portal room at " + room.toShortString());
-            // On the ground 40 blocks off the room (spreadplayers with no spread places nobody).
-            int startX = room.getX() + 40, startZ = room.getZ() + 40;
+            // On the ground a few hundred blocks off the room, so the bot has to find it with eyes of ender
+            // (DIH_STRONGHOLD_START sets how far; spreadplayers with no spread places nobody).
+            int away = Integer.parseInt(System.getenv().getOrDefault("DIH_STRONGHOLD_START", "400"));
+            int startX = room.getX() + (int) (away * 0.71), startZ = room.getZ() + (int) (away * 0.71);
             // The chunk loaded first: an unloaded one reads as no ground at all.
             int startY = world.getServer().computeOnServer(server -> server.overworld().getChunk(startX >> 4, startZ >> 4)
                     .getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, startX & 15, startZ & 15) + 1);
@@ -96,7 +99,8 @@ public final class SpeedrunEndGameTest implements FabricClientGameTest {
                     "/time set 1000",
                     "/clear @p",
                     "/tp @p " + startX + " " + startY + " " + startZ,
-                    "/give @p minecraft:ender_eye 12",
+                    // 12 for the portal and 2 to spare for throws that break.
+                    "/give @p minecraft:ender_eye 14",
                     "/give @p minecraft:iron_pickaxe",
                     "/give @p minecraft:stone_sword",
                     "/give @p minecraft:cobblestone 64",
@@ -108,7 +112,7 @@ public final class SpeedrunEndGameTest implements FabricClientGameTest {
             context.waitTicks(60);
             List<String> events = listen(context, "stronghold");
             long start = context.computeOnClient(client -> client.level.getGameTime());
-            boolean dead = run(context, events, new Goal.AtLocation(Location.END), 20 * 60 * 8);
+            boolean dead = run(context, events, new Goal.AtLocation(Location.END), 20 * 60 * 15);
             String dimension = context.computeOnClient(client -> dimension(client.level));
             long took = context.computeOnClient(client -> client.level.getGameTime()) - start;
             context.takeScreenshot("speedrun-stronghold");

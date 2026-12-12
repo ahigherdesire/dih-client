@@ -32,7 +32,10 @@ import java.util.concurrent.CompletableFuture;
  */
 public final class LocateRunner extends RunnerBase {
 
-    private enum State { FIND, GO, CLOSE_IN }
+    private enum State { FIND, TRIANGULATE, GO, CLOSE_IN }
+
+    /** Steps of one eye throw. */
+    private enum Throw { AIM, FLYING, PICKUP, MOVE }
 
     /** How far to explore without a known position before giving up. */
     static final int EXPLORE_BLOCKS = 2000;
@@ -47,6 +50,32 @@ public final class LocateRunner extends RunnerBase {
     private boolean exploring;
     private BlockPos brick;
     private int ticks;
+
+    // Triangulation by eyes of ender.
+    private final EyeTriangulation eyes = new EyeTriangulation();
+    private Throw throwing = Throw.AIM;
+    private int throwTicks;
+    private int throwsMade;
+    private int eyeId = -1;
+    private net.minecraft.world.phys.Vec3 eyeFirst;
+    private net.minecraft.world.phys.Vec3 eyeLast;
+    private final java.util.Set<Integer> seenEyes = new java.util.HashSet<>();
+    private BlockPos moveTo;
+    private boolean triangulated;
+    private boolean eyeWentDown;
+    private int refines;
+    private final List<BlockPos> explored = new java.util.ArrayList<>();
+    private BlockPos brickGoal;
+
+    /** Most eyes thrown to find one stronghold: each one breaks a time in five. */
+    private static final int MAX_THROWS = 8;
+    /** The second throw's spot: this far aside of the first ray, and this far along it. */
+    private static final int ASIDE = 120;
+    private static final int AHEAD = 80;
+    /** On the way to the estimate, throw again this near it to set it right. */
+    private static final int REFINE_AT = 160;
+    /** Near the estimate, a last throw: an eye that dives went for the stronghold itself. */
+    private static final int FINAL_AT = 24;
 
     LocateRunner(ExecContext x, Step.Locate step) {
         super(x);
@@ -68,6 +97,12 @@ public final class LocateRunner extends RunnerBase {
         if (++ticks % CHECK_EVERY == 1 && BaritoneWorldView.here(ctx) == step.site()) return Result.done();
         switch (state) {
             case FIND -> {
+                // As a player would: throw eyes of ender and see where they fly.
+                if (search == null && stronghold() && byEyes() && x.have("minecraft:ender_eye") >= 1) {
+                    x.logDirect("Finding the stronghold by throwing eyes of ender.");
+                    state = State.TRIANGULATE;
+                    return Result.pause();
+                }
                 if (search == null) search = find();
                 if (!search.isDone()) return Result.pause();
                 target = search.getNow(null);
@@ -94,8 +129,15 @@ public final class LocateRunner extends RunnerBase {
                 state = State.GO;
                 return Result.pause();
             }
+            case TRIANGULATE -> {
+                return triangulate(calcFailed);
+            }
             case GO -> {
-                if (calcFailed) return Result.failed("no path toward " + step.site().label() + " at " + target.getX() + " " + target.getZ());
+                if (triangulated) {
+                    Result refined = refineOnTheWay();
+                    if (refined != null) return refined;
+                }
+                if (calcFailed && !(triangulated && brickGoal != null)) return Result.failed("no path toward " + step.site().label() + " at " + target.getX() + " " + target.getZ());
                 BlockPos feet = ctx.playerFeet();
                 double dx = feet.getX() - target.getX();
                 double dz = feet.getZ() - target.getZ();
@@ -106,6 +148,16 @@ public final class LocateRunner extends RunnerBase {
                     if (brick != null) {
                         state = State.CLOSE_IN;
                         return Result.pause();
+                    }
+                    if (near && stronghold() && triangulated) {
+                        // The eyes give the stronghold's start, not its portal room: through the stone bricks to it.
+                        if (brickGoal != null && (feet.distSqr(brickGoal) <= 3 * 3 || calcFailed)) {
+                            explored.add(brickGoal);
+                            brickGoal = null;
+                        }
+                        if (brickGoal == null) brickGoal = strongholdBricks();
+                        if (brickGoal == null) return Result.failed("no stronghold under " + target.getX() + " " + target.getZ());
+                        return walk(new GoalNear(brickGoal, 1));
                     }
                     if (near && stronghold()) {
                         // The portal room's middle, dug down to: frames come into the scan on the way.
@@ -130,6 +182,211 @@ public final class LocateRunner extends RunnerBase {
     @Override
     public void cancel() {
         if (search != null) search.cancel(false);
+    }
+
+    /** Whether to find the stronghold with eyes (the setting), rather than the server or the seed. */
+    private static boolean byEyes() {
+        return baritone.Baritone.settings().strongholdByEyes.value;
+    }
+
+    /**
+     * One tick of finding the stronghold by eyes: throw, watch where the eye flies, pick it up, walk aside and throw
+     * again, until two or more rays cross. Then walk there ({@link State#GO}), throwing again on the way.
+     */
+    private Result triangulate(boolean calcFailed) {
+        var player = ctx.player();
+        switch (throwing) {
+            case AIM -> {
+                if (throwsMade >= MAX_THROWS || x.have("minecraft:ender_eye") < 1) return fallBack("out of eyes to throw");
+                if (!player.onGround() || player.isInWater()) return Result.pause();
+                int slot = InventoryOps.toHotbar(ctx, stack -> stack.is(net.minecraft.world.item.Items.ENDER_EYE));
+                if (slot < 0) return fallBack("no eye of ender to throw");
+                player.getInventory().setSelectedSlot(slot);
+                // Up at the sky: an end portal frame or any block in the way would take the click instead.
+                x.look(new baritone.api.utils.Rotation(player.getYRot(), -45), true);
+                if (++throwTicks < 4) return Result.pause();
+                seenEyes.clear();
+                for (var e : ctx.world().getEntitiesOfClass(net.minecraft.world.entity.projectile.EyeOfEnder.class,
+                        player.getBoundingBox().inflate(32))) seenEyes.add(e.getId());
+                ctx.minecraft().gameMode.useItem(player, net.minecraft.world.InteractionHand.MAIN_HAND);
+                throwsMade++;
+                throwTicks = 0;
+                eyeId = -1;
+                eyeFirst = null;
+                eyeLast = null;
+                throwing = Throw.FLYING;
+                return Result.pause();
+            }
+            case FLYING -> {
+                throwTicks++;
+                net.minecraft.world.entity.projectile.EyeOfEnder eye = null;
+                for (var e : ctx.world().getEntitiesOfClass(net.minecraft.world.entity.projectile.EyeOfEnder.class,
+                        player.getBoundingBox().inflate(32))) {
+                    if (e.getId() == eyeId || (eyeId < 0 && !seenEyes.contains(e.getId()))) {
+                        eye = e;
+                        break;
+                    }
+                }
+                if (eye != null) {
+                    eyeId = eye.getId();
+                    if (eyeFirst == null) eyeFirst = eye.position();
+                    eyeLast = eye.position();
+                    return Result.pause();
+                }
+                if (eyeId < 0) {
+                    // Never saw it leave the hand: throw again.
+                    if (throwTicks > 60) {
+                        throwTicks = 0;
+                        throwing = Throw.AIM;
+                    }
+                    return Result.pause();
+                }
+                // Gone: it dropped or broke where it stopped.
+                double moved = Math.hypot(eyeLast.x - eyeFirst.x, eyeLast.z - eyeFirst.z);
+                eyeWentDown = eyeLast.y < eyeFirst.y - 0.5;
+                if (moved >= 1) {
+                    eyes.add(EyeTriangulation.Ray.of(eyeFirst.x, eyeFirst.z, eyeLast.x, eyeLast.z));
+                    if (trace()) System.out.println("[LocateRunner] eye " + throwsMade + " from " + fmt(eyeFirst) + " to "
+                            + fmt(eyeLast) + (eyeWentDown ? " (dived)" : "") + " spread " + Math.round(eyes.spread() * 10) / 10.0);
+                }
+                throwTicks = 0;
+                throwing = Throw.PICKUP;
+                return Result.pause();
+            }
+            case PICKUP -> {
+                net.minecraft.world.entity.item.ItemEntity drop = null;
+                for (var item : ctx.world().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
+                        new net.minecraft.world.phys.AABB(BlockPos.containing(eyeLast)).inflate(8))) {
+                    if (item.getItem().is(net.minecraft.world.item.Items.ENDER_EYE)) {
+                        drop = item;
+                        break;
+                    }
+                }
+                // A broken one leaves nothing; a dropped one is worth the few steps (it's an eye less to find).
+                if (drop != null && ++throwTicks < 200) {
+                    return follow(new baritone.api.pathing.goals.GoalBlock(drop.blockPosition()));
+                }
+                if (drop == null && ++throwTicks < 20) return Result.pause();
+                throwTicks = 0;
+                return afterThrow();
+            }
+            case MOVE -> {
+                BlockPos feet = ctx.playerFeet();
+                double dx = feet.getX() - moveTo.getX();
+                double dz = feet.getZ() - moveTo.getZ();
+                if (dx * dx + dz * dz <= 4 * 4 || (calcFailed && ++throwTicks > 20)) {
+                    throwTicks = 0;
+                    throwing = Throw.AIM;
+                    return Result.pause();
+                }
+                return walk(new GoalXZ(moveTo.getX(), moveTo.getZ()));
+            }
+        }
+        return Result.pause();
+    }
+
+    /** What the latest throw says to do next. */
+    private Result afterThrow() {
+        // An eye that dove went straight for the stronghold: it is under where the eye went down.
+        if (eyeWentDown && eyeLast != null) {
+            target = new BlockPos((int) Math.floor(eyeLast.x), 30, (int) Math.floor(eyeLast.z));
+            x.logDirect("The eye went down: the stronghold is under " + target.getX() + " " + target.getZ() + ".");
+            return goTo(target);
+        }
+        double[] at = eyes.estimate();
+        if (at == null) {
+            EyeTriangulation.Ray first = eyes.rays().isEmpty() ? null : eyes.rays().get(0);
+            if (first == null) {
+                throwing = Throw.AIM;
+                return Result.pause();
+            }
+            // One ray, or rays still too near parallel: off to the side for another, further each time.
+            double[] spot = EyeTriangulation.secondThrowSpot(first, ASIDE * eyes.size(), AHEAD, throwsMade % 2 == 1);
+            moveTo = new BlockPos((int) spot[0], ctx.playerFeet().getY(), (int) spot[1]);
+            x.logDirect("Eye thrown; walking aside to " + moveTo.getX() + " " + moveTo.getZ() + " to throw another.");
+            throwing = Throw.MOVE;
+            return Result.pause();
+        }
+        target = new BlockPos((int) Math.round(at[0]), 30, (int) Math.round(at[1]));
+        x.logDirect("The eyes cross at " + target.getX() + " " + target.getZ() + " (" + eyes.size() + " throws).");
+        return goTo(target);
+    }
+
+    private Result goTo(BlockPos at) {
+        triangulated = true;
+        throwing = Throw.AIM;
+        state = State.GO;
+        return Result.pause();
+    }
+
+    /**
+     * On the way to the estimate: throw again once near (the angle from close by is wide), and a last time right by
+     * it. Null to walk on.
+     */
+    private Result refineOnTheWay() {
+        if (throwsMade >= MAX_THROWS || x.have("minecraft:ender_eye") < 1) return null;
+        BlockPos feet = ctx.playerFeet();
+        double d = Math.hypot(feet.getX() - target.getX(), feet.getZ() - target.getZ());
+        boolean refine = (refines == 0 && d <= REFINE_AT && eyes.size() >= 2) || (refines <= 1 && d <= FINAL_AT && !eyeWentDown);
+        if (!refine) return null;
+        // Frames already in sight: no need.
+        if (EndPortalRoom.nearestFrame(ctx, CLOSE_BLOCKS * 2) != null) return null;
+        refines = d <= FINAL_AT ? 2 : 1;
+        throwTicks = 0;
+        throwing = Throw.AIM;
+        state = State.TRIANGULATE;
+        return Result.pause();
+    }
+
+    /**
+     * The stronghold's stone bricks to head for near the estimate: the one furthest out from where the search began
+     * that hasn't been gone to, so the walk spreads through the stronghold until the portal room's frames show.
+     */
+    private BlockPos strongholdBricks() {
+        List<BlockPos> found = BaritoneAPI.getProvider().getWorldScanner().scanChunkRadius(ctx,
+                new BlockOptionalMetaLookup(Blocks.STONE_BRICKS, Blocks.MOSSY_STONE_BRICKS, Blocks.CRACKED_STONE_BRICKS,
+                        Blocks.INFESTED_STONE_BRICKS, Blocks.INFESTED_MOSSY_STONE_BRICKS, Blocks.INFESTED_CRACKED_STONE_BRICKS),
+                512, -1, 4);
+        BlockPos feet = ctx.playerFeet();
+        BlockPos best = null;
+        double bestScore = -1;
+        for (BlockPos p : found) {
+            if (p.getY() > 56) continue;
+            boolean been = false;
+            for (BlockPos e : explored) {
+                if (e.distSqr(p) < 20 * 20) {
+                    been = true;
+                    break;
+                }
+            }
+            if (been) continue;
+            double score = explored.isEmpty() ? -p.distSqr(feet) : p.distSqr(target);
+            if (best == null || score > bestScore) {
+                best = p;
+                bestScore = score;
+            }
+        }
+        if (best == null || explored.size() > 12) return null;
+        return best;
+    }
+
+    private Result fallBack(String why) {
+        x.logDirect("Stopping the eye throws (" + why + ")" + (triangulated ? "." : "; looking it up instead."));
+        if (triangulated) {
+            state = State.GO;
+            return Result.pause();
+        }
+        state = State.FIND;
+        search = find();
+        return Result.pause();
+    }
+
+    private static boolean trace() {
+        return Boolean.getBoolean("dih.locate.trace") || Boolean.getBoolean("dih.dragon.trace");
+    }
+
+    private static String fmt(net.minecraft.world.phys.Vec3 v) {
+        return Math.round(v.x * 10) / 10.0 + " " + Math.round(v.y * 10) / 10.0 + " " + Math.round(v.z * 10) / 10.0;
     }
 
     /** The nearest nether brick block in the loaded chunks, or null. */
