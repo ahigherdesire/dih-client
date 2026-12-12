@@ -201,27 +201,14 @@ final class DragonRunner extends RunnerBase {
                     : new GoalXZ(escapeTo.getX(), escapeTo.getZ()));
         }
         escapeTo = null;
-        // An enderman set on us: fight it off, once out of fire and breath (those hurt faster than it does).
-        EnderMan angry = angryEnderman(level, player);
-        CombatRunner combat = CombatRunner.of(x.baritone);
-        if (angry != null) {
-            fightingEnderman = true;
-            bed = null;
-            stopBreaking();
-            doing = "enderman";
-            baritone.api.pathing.goals.Goal goal = combat.tick(angry);
-            return goal == null ? Result.pause() : follow(goal);
-        }
-        if (fightingEnderman) {
-            combat.release();
-            fightingEnderman = false;
-        }
-
         // A dragon that isn't perched hurts what its head touches and throws what its wings touch: never stand near
         // it then, the body least of all as it takes off from the portal.
-        boolean takingOff = dragon != null && dragon.getPhaseManager().getCurrentPhase().getPhase()
-                == net.minecraft.world.entity.boss.enderdragon.phases.EnderDragonPhase.TAKEOFF;
-        if (takingOff && horizontalDistanceSqr(dragon.position(), player.position()) < WING_CLEAR * WING_CLEAR) {
+        // Coming down onto the portal is the same: the wings sweep the ground round it before it sits.
+        var current = dragon == null ? null : dragon.getPhaseManager().getCurrentPhase().getPhase();
+        boolean wingsLow = current == net.minecraft.world.entity.boss.enderdragon.phases.EnderDragonPhase.TAKEOFF
+                || (current == net.minecraft.world.entity.boss.enderdragon.phases.EnderDragonPhase.LANDING
+                && dragon.getY() < player.getY() + 12);
+        if (wingsLow && horizontalDistanceSqr(dragon.position(), player.position()) < WING_CLEAR * WING_CLEAR) {
             bed = null;
             unsneak();
             stopBreaking();
@@ -236,6 +223,38 @@ final class DragonRunner extends RunnerBase {
             lookDown(player);
             doing = "clear of the head";
             return walk(new GoalRunAway(HEAD_CLEAR + 2, dragon.head.blockPosition()));
+        }
+
+        // An enderman set on us: fight it off, once out of fire and breath (those hurt faster than it does).
+        EnderMan angry = angryEnderman(level, player);
+        CombatRunner combat = CombatRunner.of(x.baritone);
+        if (angry != null) {
+            fightingEnderman = true;
+            bed = null;
+            stopBreaking();
+            doing = "enderman";
+            // In the hole, or by a perched head (it swings and hits for ten): hit it when it comes, never chase it.
+            boolean holdOn = (hole != null && ctx.playerFeet().equals(hole)) || (perched(dragon)
+                    && dragon.head.distanceToSqr(player) < (PERCHED_HEAD_CLEAR + 2) * (PERCHED_HEAD_CLEAR + 2));
+            if (holdOn) {
+                combat.release();
+                if (player.isWithinEntityInteractionRange(angry, -0.25D) && player.hasLineOfSight(angry)) {
+                    selectSword(player);
+                    // The middle of its body, under its eyes: looking at those would only anger the rest.
+                    x.lookAt(angry.getBoundingBox().getCenter(), true);
+                    if (player.getAttackStrengthScale(0.5F) >= 0.95F) {
+                        ctx.minecraft().gameMode.attack(player, angry);
+                        DihEntities.swing(player, InteractionHand.MAIN_HAND);
+                    }
+                }
+                return Result.pause();
+            }
+            baritone.api.pathing.goals.Goal goal = combat.tick(angry);
+            return goal == null ? Result.pause() : follow(goal);
+        }
+        if (fightingEnderman) {
+            combat.release();
+            fightingEnderman = false;
         }
 
         // A fireball on its way: it was aimed where the player stands, so get away from there.
