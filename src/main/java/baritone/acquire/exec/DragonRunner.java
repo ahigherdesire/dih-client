@@ -347,10 +347,8 @@ final class DragonRunner extends RunnerBase {
                     selectSword(player);
                     // The middle of its body, under its eyes: looking at those would only anger the rest.
                     x.lookAt(angry.getBoundingBox().getCenter(), true);
-                    if (player.getAttackStrengthScale(0.5F) >= 0.95F) {
-                        ctx.minecraft().gameMode.attack(player, angry);
-                        DihEntities.swing(player, InteractionHand.MAIN_HAND);
-                    }
+                    // A crit where it's safe to jump: not under a perched head, which swings at what rises.
+                    baritone.combat.Crits.swing(ctx.minecraft(), player, angry, !perched(dragon));
                 }
                 return Result.pause();
             }
@@ -1459,10 +1457,8 @@ final class DragonRunner extends RunnerBase {
             var trace = player.pick(x.reach(), 1.0F, false);
             boolean clear = trace.getType() != net.minecraft.world.phys.HitResult.Type.BLOCK
                     || trace.getLocation().distanceToSqr(player.getEyePosition()) >= legs.distanceToSqr(player.getEyePosition()) - 0.25;
-            if (clear && player.getAttackStrengthScale(0.5F) >= 0.95F) {
-                ctx.minecraft().gameMode.attack(player, angry);
-                DihEntities.swing(player, InteractionHand.MAIN_HAND);
-            }
+            // Jumping in the pit still lands back in it: a crit on the legs.
+            if (clear) baritone.combat.Crits.swing(ctx.minecraft(), player, angry, true);
         } else {
             lookDown(player);
         }
