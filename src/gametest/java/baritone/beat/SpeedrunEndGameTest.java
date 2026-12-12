@@ -133,6 +133,8 @@ public final class SpeedrunEndGameTest implements FabricClientGameTest {
         try (TestSingleplayerContext world = world(context)) {
             for (String command : List.of(
                     "/clear @p",
+                    // Endermen can't be angered by a look while the setup has the player looking about: off at the start.
+                    "/item replace entity @p armor.head with minecraft:carved_pumpkin",
                     "/effect give @p minecraft:slow_falling 20",
                     "/execute in minecraft:the_end run tp @p 0 100 16 0 70",
                     "/give @p minecraft:white_bed 8",
@@ -149,6 +151,8 @@ public final class SpeedrunEndGameTest implements FabricClientGameTest {
                 world.getServer().runCommand("/kill @e[type=minecraft:end_crystal]");
                 context.waitTicks(20);
             }
+            world.getServer().runCommand("/item replace entity @p armor.head with minecraft:air");
+            context.waitTicks(2);
             List<String> events = listen(context, "dragon");
             float[] lowest = {20};
             long start = context.computeOnClient(client -> client.level.getGameTime());
