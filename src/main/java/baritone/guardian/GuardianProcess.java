@@ -231,7 +231,7 @@ public final class GuardianProcess extends BaritoneProcessHelper {
             case EXTINGUISH -> extinguish(player);
             case WATER_CLUTCH -> clutch(player);
             case BACK_OFF -> runFrom(entity(d), BACK_OFF_DISTANCE);
-            case FIGHT -> fight(player, entity(d));
+            case FIGHT -> fight(player, stick(player, entity(d)));
             case RETREAT -> retreat(player, entity(d));
             case SHIELD -> shield(player);
             case SURFACE -> surface();
@@ -782,6 +782,23 @@ public final class GuardianProcess extends BaritoneProcessHelper {
 
     private static String hp(float health) {
         return String.valueOf(Math.round(health));
+    }
+
+    /** The mob fought last, kept until it dies or falls behind: one at a time dies, swapping kills none. */
+    private int fightingId = -1;
+
+    /**
+     * The mob to fight: the one already fought while it lives, and is about as near as the nearest (the threat
+     * list only holds mobs that mean harm); else {@code nearest}. A pack of three at once switched between every few ticks, and none died.
+     */
+    private Entity stick(LocalPlayer player, Entity nearest) {
+        Entity current = fightingId < 0 ? null : ctx.world().getEntity(fightingId);
+        if (current instanceof LivingEntity mob && mob.isAlive() && nearest != null && current != nearest
+                && player.distanceTo(current) <= player.distanceTo(nearest) + 2.5) {
+            return current;
+        }
+        fightingId = nearest == null ? -1 : nearest.getId();
+        return nearest;
     }
 
     private Entity entity(Decision d) {
