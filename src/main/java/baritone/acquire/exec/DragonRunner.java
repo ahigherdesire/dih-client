@@ -92,7 +92,7 @@ final class DragonRunner extends RunnerBase {
     /** How far from a perched dragon's head to keep out of the hole: it swings a few blocks as the dragon looks round. */
     private static final double PERCHED_HEAD_CLEAR = 5;
     /** How far from a perched dragon's body its head can swing as it looks about, with a little to spare. */
-    private static final double HEAD_SWING = 9;
+    private static final double HEAD_SWING = 10.5;
     /** Ticks to stay down in a pit after the last sign of an angry enderman. */
     private static final int PIT_CALM_TICKS = 60;
     /** How near a creepy enderman may come before the pit is dug: digging two blocks takes two seconds or more. */
@@ -467,8 +467,7 @@ final class DragonRunner extends RunnerBase {
                         doing = "to hole";
                         lookDown(player);
                         if (calcFailed) holeDug = false;
-                        Goal round = roundTheBody(dragon, player, Vec3.atBottomCenterOf(hole));
-                        return walk(round != null ? round : new GoalBlock(hole));
+                        return walk(intoHole(dragon, player));
                     }
                     doing = "fight";
                     return fight(dragon, player);
@@ -710,6 +709,29 @@ final class DragonRunner extends RunnerBase {
         double a = pa + Math.copySign(Math.min(Math.abs(turn), Math.toRadians(35)), turn);
         double r = Math.max(HEAD_SWING + 1.5, pr);
         return new GoalXZ((int) Math.round(body.x + Math.cos(a) * r), (int) Math.round(body.z + Math.sin(a) * r));
+    }
+
+    /**
+     * The way into the hole round a perched dragon: out round the ring to behind the hole, then straight in toward
+     * the body, so only the last steps are in the head's swing.
+     */
+    private Goal intoHole(EnderDragon dragon, LocalPlayer player) {
+        Vec3 in = Vec3.atBottomCenterOf(hole);
+        Vec3 body = dragon.position();
+        double hx = in.x - body.x, hz = in.z - body.z;
+        double hl = Math.sqrt(hx * hx + hz * hz);
+        if (hl < 1e-3) return new GoalBlock(hole);
+        Vec3 behind = new Vec3(body.x + hx / hl * (HEAD_SWING + 1.5), in.y, body.z + hz / hl * (HEAD_SWING + 1.5));
+        // Off the line from the body out through the hole: to behind it first.
+        double px = player.getX() - body.x, pz = player.getZ() - body.z;
+        double along = (px * hx + pz * hz) / hl;
+        double across = Math.abs(px * hz - pz * hx) / hl;
+        if (across > 1.5 || along < hl - 0.5) {
+            if (horizontalDistanceSqr(player.position(), behind) < 1.5 * 1.5) return new GoalBlock(hole);
+            Goal round = roundTheBody(dragon, player, behind);
+            return round != null ? round : new GoalXZ((int) Math.floor(behind.x), (int) Math.floor(behind.z));
+        }
+        return new GoalBlock(hole);
     }
 
     /** A spot {@code distance} out from the dragon's body, straight past the player. */
