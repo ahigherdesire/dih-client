@@ -164,6 +164,7 @@ final class DragonRunner extends RunnerBase {
         // Endermen, the dragon, its fireballs and breath are dealt with here: the Guardian keeps to hazards.
         baritone.guardian.GuardianProcess.mobsHandledElsewhere(player.tickCount);
         if (++ticks % 20 == 0 && trace()) trace(dragon, player);
+        releaseStep(); // pressed again below if still walking out of fire
         noteHurt(player);
         if (trace()) traceHurt(level, player);
         if (dragon != null && (dragon.dragonDeathTime > 0 || !dragon.isAlive())) return finish("The dragon is dead.");
@@ -206,6 +207,9 @@ final class DragonRunner extends RunnerBase {
             lookDown(player);
             leaveEnderman();
             doing = "fire at " + fire.toShortString();
+            // By hand: Baritone keeps clear of fire and finds no way out of the middle of it.
+            BlockPos out = outOfFire(level, player, dragon);
+            if (out != null) return stepTo(out, player);
             return walk(new GoalRunAway(4, fire));
         }
 
@@ -545,9 +549,14 @@ final class DragonRunner extends RunnerBase {
                 if (!level.getBlockState(spot.below()).is(Blocks.END_STONE)) continue;
                 if (podium != null && spot.distSqr(new BlockPos(podium.getX(), top, podium.getZ())) < 5 * 5) continue;
                 if (!clearOfBreath(level, spot)) continue;
+                EnderDragon dragon = dragon(level);
+                // A perched dragon's head swings round its body: never a spot in its reach, nor a way past it.
+                boolean sitting = perched(dragon);
+                if (sitting && horizontalDistanceSqr(dragon.position(), Vec3.atBottomCenterOf(spot)) < HEAD_SWING * HEAD_SWING) continue;
                 if (danger != null && horizontalDistanceSqr(danger, Vec3.atBottomCenterOf(spot)) < (dangerReach + 1) * (dangerReach + 1)) continue;
                 // Short walks first, and none that cross a cloud on the way.
-                double cost = distance + (crossesBreath(level, player.position(), Vec3.atBottomCenterOf(spot)) ? 20 : 0);
+                double cost = distance + (crossesBreath(level, player.position(), Vec3.atBottomCenterOf(spot)) ? 20 : 0)
+                        + (sitting && passes(player.position(), Vec3.atBottomCenterOf(spot), dragon.position(), HEAD_SWING - 2) ? 20 : 0);
                 if (cost < bestCost) {
                     bestCost = cost;
                     best = spot;
@@ -667,6 +676,15 @@ final class DragonRunner extends RunnerBase {
         double dx = a.x - b.x;
         double dz = a.z - b.z;
         return dx * dx + dz * dz;
+    }
+
+    /** Whether the straight way from {@code from} to {@code to} comes within {@code r} of {@code point}, flat. */
+    private static boolean passes(Vec3 from, Vec3 to, Vec3 point, double r) {
+        double ax = to.x - from.x, az = to.z - from.z;
+        double len = ax * ax + az * az;
+        double t = len < 1e-6 ? 0 : Math.max(0, Math.min(1, ((point.x - from.x) * ax + (point.z - from.z) * az) / len));
+        double cx = from.x + ax * t - point.x, cz = from.z + az * t - point.z;
+        return cx * cx + cz * cz <= r * r;
     }
 
     /** Whether every breath cloud near stays out of reach of {@code pos}, grown to its widest. */
@@ -1133,6 +1151,59 @@ final class DragonRunner extends RunnerBase {
     /** Whether the player's head is below the pit's ground: out of a mob's reach, and under breath lying there. */
     private boolean inPit(LocalPlayer player) {
         return pitGroundY != null && player.getBoundingBox().maxY < pitGroundY;
+    }
+
+    private boolean stepping;
+
+    /** The nearest block within three with a floor, room for the player and no fire within one; null if none. */
+    private BlockPos outOfFire(Level level, LocalPlayer player, EnderDragon dragon) {
+        BlockPos feet = ctx.playerFeet();
+        BlockPos best = null;
+        double bestDistance = Double.MAX_VALUE;
+        for (int dx = -3; dx <= 3; dx++) {
+            for (int dz = -3; dz <= 3; dz++) {
+                for (int dy = -1; dy <= 1; dy++) {
+                    BlockPos spot = feet.offset(dx, dy, dz);
+                    if (!level.getBlockState(spot).isAir() || !level.getBlockState(spot.above()).isAir()) continue;
+                    if (!level.getBlockState(spot.below()).isFaceSturdy(level, spot.below(), Direction.UP)) continue;
+                    boolean burning = false;
+                    for (BlockPos near : BlockPos.betweenClosed(spot.offset(-1, -1, -1), spot.offset(1, 1, 1))) {
+                        if (level.getBlockState(near).is(net.minecraft.tags.BlockTags.FIRE)) {
+                            burning = true;
+                            break;
+                        }
+                    }
+                    if (burning) continue;
+                    if (perched(dragon) && horizontalDistanceSqr(dragon.position(), Vec3.atBottomCenterOf(spot)) < HEAD_SWING * HEAD_SWING) continue;
+                    double d = spot.distSqr(feet);
+                    if (d < bestDistance) {
+                        bestDistance = d;
+                        best = spot.immutable();
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    /** Walks straight at {@code to} with the keys, looking down, jumping onto a step up. */
+    private Result stepTo(BlockPos to, LocalPlayer player) {
+        Vec3 target = Vec3.atBottomCenterOf(to);
+        double yaw = Math.toDegrees(Math.atan2(-(target.x - player.getX()), target.z - player.getZ()));
+        x.look(new Rotation((float) yaw, 60), true);
+        var input = x.baritone.getInputOverrideHandler();
+        input.setInputForceState(baritone.api.utils.input.Input.MOVE_FORWARD, true);
+        input.setInputForceState(baritone.api.utils.input.Input.JUMP, to.getY() > ctx.playerFeet().getY() || player.horizontalCollision);
+        stepping = true;
+        return Result.pause();
+    }
+
+    private void releaseStep() {
+        if (!stepping) return;
+        var input = x.baritone.getInputOverrideHandler();
+        input.setInputForceState(baritone.api.utils.input.Input.MOVE_FORWARD, false);
+        input.setInputForceState(baritone.api.utils.input.Input.JUMP, false);
+        stepping = false;
     }
 
     private void leaveEnderman() {
