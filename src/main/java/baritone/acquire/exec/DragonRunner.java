@@ -118,6 +118,8 @@ final class DragonRunner extends RunnerBase {
      */
     private BlockPos hole;
     private boolean holeDug;
+    /** The floor block's top of a two-deep pit dug beside the stand ahead of time: the feet spot in it. */
+    private BlockPos pit;
     /** A bed placed this perch, waiting to be clicked: its foot. */
     private BlockPos bed;
     /** Beds placed and left standing (the flame, an enderman, a blast no longer safe): fetched back between perches. */
@@ -301,6 +303,19 @@ final class DragonRunner extends RunnerBase {
             calmTicks = 0;
             // No armour and a stone sword lose to an enderman face to face. Two deep in the ground it can't reach
             // (a mob's reach doesn't go up or down), and its legs are still in reach of the sword.
+            // A pit dug ahead of time close by: drop in, rather than dig with the enderman on us.
+            if (pitGroundY == null && pit != null && pitReady(level) && !perched(dragon) && pit.distSqr(ctx.playerFeet()) <= 4 * 4) {
+                if (ctx.playerFeet().equals(pit)) {
+                    pitGroundY = pit.getY() + 2;
+                } else {
+                    doing = "enderman, to the pit";
+                    unsneak();
+                    lookDown(player);
+                    BlockPos feet = ctx.playerFeet();
+                    if (Math.abs(feet.getX() - pit.getX()) + Math.abs(feet.getZ() - pit.getZ()) == 1) return stepTo(pit, player);
+                    return walk(new GoalBlock(pit));
+                }
+            }
             Result pit = pitDefence(level, player, angry);
             if (pit != null) return pit;
             // In the hole, or by a perched head (it swings and hits for ten): hit it when it comes, never chase it.
@@ -463,6 +478,7 @@ final class DragonRunner extends RunnerBase {
                 if (!perched(dragon) && (breathOn(level, stand) || (hole != null && breathOn(level, hole)))) {
                     side = side.getClockWise();
                     stand = null;
+                    pit = null;
                     hole = null;
                     holeDug = false;
                     dropBed();
@@ -506,6 +522,20 @@ final class DragonRunner extends RunnerBase {
                     digTicks = 0;
                     return Result.pause();
                 }
+                // With the dragon well away, a pit ahead of time for endermen.
+                if (dragon == null || dragon.distanceToSqr(player) > 40 * 40) {
+                    if (pit == null) pit = pitBeside(level, stand);
+                    if (pit != null && !pitReady(level)) {
+                        BlockPos next = !level.getBlockState(pit.above()).isAir() ? pit.above() : pit;
+                        doing = "digging the pit";
+                        if (x.reachable(next).isEmpty()) {
+                            pit = null;
+                            return Result.pause();
+                        }
+                        return dig(next);
+                    }
+                }
+                stopBreaking();
                 if (dragon != null) safeLook(dragon.getBoundingBox().getCenter(), player);
                 else lookDown(player);
                 return Result.pause();
@@ -527,6 +557,30 @@ final class DragonRunner extends RunnerBase {
             return feet;
         }
         return null;
+    }
+
+    /**
+     * The feet spot of a two-deep pit beside {@code stand}, away from the portal (or to a side, not the hole):
+     * end stone to dig, a floor under it. Null if none fits.
+     */
+    private BlockPos pitBeside(Level level, BlockPos stand) {
+        Direction away = Direction.getApproximateNearest(stand.getX() - podium.getX(), 0, stand.getZ() - podium.getZ());
+        for (Direction d : List.of(away, away.getClockWise(), away.getCounterClockWise())) {
+            BlockPos top = stand.relative(d).below();
+            BlockPos feet = top.below();
+            if (top.equals(hole) || feet.equals(hole)) continue;
+            if (!level.getBlockState(top.above()).isAir() || !level.getBlockState(top.above(2)).isAir()) continue;
+            boolean diggable = (level.getBlockState(top).isAir() || level.getBlockState(top).is(Blocks.END_STONE))
+                    && (level.getBlockState(feet).isAir() || level.getBlockState(feet).is(Blocks.END_STONE));
+            if (!diggable || !level.getBlockState(feet.below()).isFaceSturdy(level, feet.below(), Direction.UP)) continue;
+            return feet.immutable();
+        }
+        return null;
+    }
+
+    /** Whether the pit is dug out, both blocks. */
+    private boolean pitReady(Level level) {
+        return pit != null && level.getBlockState(pit).isAir() && level.getBlockState(pit.above()).isAir();
     }
 
     /** One tick of breaking {@code pos} with the pickaxe, from where the player stands. */
@@ -1150,12 +1204,17 @@ final class DragonRunner extends RunnerBase {
         x.lookAt(Vec3.atCenterOf(bed), true);
         java.util.Optional<BlockHitResult> hit = aim(bed);
         if (hit.isEmpty()) {
-            // The turn to it is smoothed over a few ticks, more on a slow client.
-            if (++bedTicks > 30) {
-                doing = "bed out of aim";
-                dropBed();
+            // The turn to it is smoothed over a few ticks, more on a slow client; a low bed seen from the hole may
+            // never come under the crosshair at all. In reach, the server takes a click on it all the same.
+            if (++bedTicks > 8 && player.getEyePosition().distanceTo(Vec3.atCenterOf(bed)) < x.reach() - 0.3) {
+                hit = java.util.Optional.of(new BlockHitResult(Vec3.atCenterOf(bed).add(0, 0.06, 0), Direction.UP, bed, false));
+            } else {
+                if (bedTicks > 30) {
+                    doing = "bed out of aim";
+                    dropBed();
+                }
+                return Result.pause();
             }
-            return Result.pause();
         }
         // A sneaking click with an item in hand would place it instead of using the bed: crouched, the hand is empty.
         if (sneaking) {
