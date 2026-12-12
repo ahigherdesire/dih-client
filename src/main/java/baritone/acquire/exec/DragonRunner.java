@@ -1009,6 +1009,10 @@ final class DragonRunner extends RunnerBase {
         BlockPos support = spot.foot().below();
         Vec3 top = Vec3.atCenterOf(support).add(0, 0.5, 0);
         x.lookAt(top, true);
+        // The bed's head goes the way the player faces at the click; the turn takes a tick or more, and a bed
+        // turned the other way puts its blast at the player.
+        Direction want = Direction.getApproximateNearest(spot.head().getX() - spot.foot().getX(), 0, spot.head().getZ() - spot.foot().getZ());
+        if (player.getDirection() != want) return Result.pause();
         if (use(new BlockHitResult(top, Direction.UP, support, false), InteractionHand.MAIN_HAND)) {
             bed = spot.foot();
             if (trace()) System.out.println("[DragonRunner] placed a bed at " + bed.toShortString() + ", " + bedCount() + " in hand");
