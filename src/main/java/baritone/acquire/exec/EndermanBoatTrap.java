@@ -94,7 +94,10 @@ final class EndermanBoatTrap {
             LocalPlayer p = ctx.player();
             System.out.println("[BoatTrap] " + step.kind() + " givenUp " + givenUp + " boat " + boatId + " hasBoat " + hasBoat()
                     + " d " + Math.round(p.distanceTo(enderman) * 10) / 10.0 + " ground " + p.onGround() + " hurt " + p.hurtTime
-                    + " near " + enderNear(p, MIN_SET_DISTANCE) + " place " + placeTicks + " lure " + lureTicks);
+                    + " near " + enderNear(p, MIN_SET_DISTANCE) + " place " + placeTicks + " lure " + lureTicks
+                    + " offEyes " + Math.round(Math.toDegrees(Math.acos(Math.min(1, p.getViewVector(1).dot(
+                            enderman.getEyePosition().subtract(p.getEyePosition()).normalize())))) * 10) / 10.0 + "deg"
+                    + " creepy " + enderman.isCreepy() + " sight " + p.hasLineOfSight(enderman));
         }
         return step;
     }
