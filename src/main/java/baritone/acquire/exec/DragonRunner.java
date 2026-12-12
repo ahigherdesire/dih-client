@@ -172,6 +172,8 @@ final class DragonRunner extends RunnerBase {
         baritone.guardian.GuardianProcess.mobsHandledElsewhere(player.tickCount);
         if (++ticks % 20 == 0 && trace()) trace(dragon, player);
         releaseStep(); // pressed again below if still walking out of fire
+        // Walks look at the ground: a level look along the way meets an enderman's eyes sooner or later.
+        baritone.behavior.LookBehavior.holdPitch(70, 300);
         noteHurt(player);
         if (trace()) {
             traceHurt(level, player);
