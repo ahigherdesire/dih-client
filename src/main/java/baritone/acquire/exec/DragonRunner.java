@@ -833,12 +833,21 @@ final class DragonRunner extends RunnerBase {
         boolean inHole = hole != null && ctx.playerFeet().equals(hole);
         // The fourth flame ends the perch: the dragon lifts off along its head, the wings throwing what is near.
         // Out of the hole for a spot past them and out of its way before then.
-        if (hasBed() && (inHole || !holeDug) && !lastFlame(dragon)) {
+        if ((hasBed() || !strayBeds.isEmpty()) && (inHole || !holeDug || !hasBed()) && !lastFlame(dragon)) {
             boolean still = player.onGround() && player.getDeltaMovement().horizontalDistanceSqr() < 1e-4
                     && (!sneaking || player.isCrouching());
             if (bed != null) return still ? detonate(dragon, player) : Result.pause();
+            // A bed left standing in reach, its blast safe and near the head: set that one off, it's one click.
+            BlockPos stray = usableStray(player, head);
+            if (stray != null) {
+                strayBeds.remove(stray);
+                bed = stray;
+                bedTicks = 0;
+                doing = "stray bed";
+                return still ? detonate(dragon, player) : Result.pause();
+            }
             // Look for a spot first and settle only for one: stopping every tick to look makes the walk in crawl.
-            BedSpot spot = bestBedSpot(player, head);
+            BedSpot spot = hasBed() ? bestBedSpot(player, head) : null;
             if (spot != null) {
                 // Crouched in the hole the blast sees less of the player; settle before any bed goes off.
                 if (inHole && emptyHandSlot(player) >= 0) sneak();
@@ -872,7 +881,8 @@ final class DragonRunner extends RunnerBase {
             return Result.pause();
         }
         flameWait = null;
-        if (hasBed()) {
+        // Beds still about (in hand, or standing to fetch between perches): no sword yet.
+        if (hasBed() || !strayBeds.isEmpty()) {
             // Beds left: they do the damage, from the hole. Out of it, keep off the head, which swings about as the
             // dragon looks round and hits for ten.
             doing = "off the head";
@@ -1030,6 +1040,25 @@ final class DragonRunner extends RunnerBase {
         return Result.pause();
     }
 
+    /** A bed left standing within reach whose blast is safe and lands near the head; null if none. */
+    private BlockPos usableStray(LocalPlayer player, EnderDragonPart head) {
+        Level level = ctx.world();
+        Vec3 headCentre = head.getBoundingBox().getCenter();
+        for (BlockPos pos : strayBeds) {
+            BlockState state = level.getBlockState(pos);
+            if (!(state.getBlock() instanceof BedBlock)) continue;
+            if (player.getEyePosition().distanceTo(Vec3.atCenterOf(pos)) > x.reach() - 0.3) continue;
+            BlockPos headPos = state.getValue(BedBlock.PART) == net.minecraft.world.level.block.state.properties.BedPart.HEAD
+                    ? pos : pos.relative(BedBlock.getConnectedDirection(state));
+            Vec3 blast = Vec3.atCenterOf(headPos);
+            if (blast.distanceTo(headCentre) > BED_TO_HEAD) continue;
+            BlockPos other = headPos.equals(pos) ? pos.relative(BedBlock.getConnectedDirection(state)) : headPos;
+            if (!safeBlast(blastDamage(player, blast, Set.of(pos, other)), health(player))) continue;
+            return pos;
+        }
+        return null;
+    }
+
     /** Forgets the bed placed, keeping it in mind to fetch back if it is still standing. */
     private void dropBed() {
         if (bed != null) {
@@ -1102,7 +1131,10 @@ final class DragonRunner extends RunnerBase {
         Level level = ctx.world();
         BlockState state = level.getBlockState(bed);
         if (!(state.getBlock() instanceof BedBlock)) {
-            if (++bedTicks > 10) dropBed();
+            if (++bedTicks > 30) {
+                doing = "bed never there";
+                dropBed();
+            }
             return Result.pause();
         }
         BlockPos headPos = state.getValue(BedBlock.PART) == net.minecraft.world.level.block.state.properties.BedPart.HEAD
@@ -1111,13 +1143,18 @@ final class DragonRunner extends RunnerBase {
         float damage = blastDamage(player, blast, Set.of(bed, headPos));
         if (!safeBlast(damage, health(player))) {
             // The player moved or the bed came out another way: leave it for later.
+            doing = "bed blast " + Math.round(damage) + " of " + Math.round(health(player));
             dropBed();
             return Result.pause();
         }
         x.lookAt(Vec3.atCenterOf(bed), true);
         java.util.Optional<BlockHitResult> hit = aim(bed);
         if (hit.isEmpty()) {
-            if (++bedTicks > 10) dropBed();
+            // The turn to it is smoothed over a few ticks, more on a slow client.
+            if (++bedTicks > 30) {
+                doing = "bed out of aim";
+                dropBed();
+            }
             return Result.pause();
         }
         // A sneaking click with an item in hand would place it instead of using the bed: crouched, the hand is empty.
