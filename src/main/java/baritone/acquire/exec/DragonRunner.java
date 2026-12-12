@@ -120,6 +120,7 @@ final class DragonRunner extends RunnerBase {
     private boolean holeDug;
     /** The floor block's top of a two-deep pit dug beside the stand ahead of time: the feet spot in it. */
     private BlockPos pit;
+    private int pitTries;
     /** A bed placed this perch, waiting to be clicked: its foot. */
     private BlockPos bed;
     /** Beds placed and left standing (the flame, an enderman, a blast no longer safe): fetched back between perches. */
@@ -306,13 +307,18 @@ final class DragonRunner extends RunnerBase {
             // A pit dug ahead of time close by: drop in, rather than dig with the enderman on us.
             if (pitGroundY == null && pit != null && pitReady(level) && !perched(dragon) && pit.distSqr(ctx.playerFeet()) <= 4 * 4) {
                 if (ctx.playerFeet().equals(pit)) {
+                    pitTries = 0;
                     pitGroundY = pit.getY() + 2;
                 } else {
                     doing = "enderman, to the pit";
                     unsneak();
                     lookDown(player);
-                    BlockPos feet = ctx.playerFeet();
-                    if (Math.abs(feet.getX() - pit.getX()) + Math.abs(feet.getZ() - pit.getZ()) == 1) return stepTo(pit, player);
+                    // Three seconds to get in, else dig where we stand.
+                    if (++pitTries > 60) {
+                        pit = null;
+                        pitTries = 0;
+                        return Result.pause();
+                    }
                     return walk(new GoalBlock(pit));
                 }
             }

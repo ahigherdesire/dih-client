@@ -847,7 +847,30 @@ public final class AcquireProcess extends BaritoneProcessHelper implements Acqui
     }
 
     private int have(String item) {
+        if ("dragon_dead".equals(item)) return dragonDead() ? 1 : 0;
         return InventoryReader.count(ctx.player(), item);
+    }
+
+    /**
+     * Whether the ender dragon is dead, as the client sees it: dying (its death takes ten seconds, the fight ends with
+     * it), or gone from an End whose exit portal has opened.
+     */
+    private boolean dragonDead() {
+        var level = ctx.world();
+        if (level == null || level.dimension() != net.minecraft.world.level.Level.END) return false;
+        boolean dragonSeen = false;
+        for (var dragon : level.getEntitiesOfClass(net.minecraft.world.entity.boss.enderdragon.EnderDragon.class,
+                ctx.player().getBoundingBox().inflate(256))) {
+            if (dragon.dragonDeathTime > 0 || dragon.getHealth() <= 0 || !dragon.isAlive()) return true;
+            dragonSeen = true;
+        }
+        if (dragonSeen) return false;
+        var podium = level.getHeightmapPos(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                net.minecraft.world.level.levelgen.feature.EndPodiumFeature.getLocation(net.minecraft.core.BlockPos.ZERO));
+        for (var pos : net.minecraft.core.BlockPos.betweenClosed(podium.offset(-3, -4, -3), podium.offset(3, 0, 3))) {
+            if (level.getBlockState(pos).is(net.minecraft.world.level.block.Blocks.END_PORTAL)) return true;
+        }
+        return false;
     }
 
     private static PathingCommand pause() {

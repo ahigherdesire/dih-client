@@ -158,10 +158,15 @@ public final class SpeedrunEndGameTest implements FabricClientGameTest {
             long start = context.computeOnClient(client -> client.level.getGameTime());
             boolean dead = run(context, events, new Goal.DragonDead(), 20 * 60 * 25, lowest);
             long took = context.computeOnClient(client -> client.level.getGameTime()) - start;
-            boolean slain = world.getServer().computeOnServer(server -> {
-                ServerLevel end = server.getLevel(net.minecraft.world.level.Level.END);
-                return end.getDragonFight() != null && end.getDragonFight().hasPreviouslyKilledDragon();
-            });
+            // The dragon takes ten seconds to die; the fight only counts it killed at the end of that.
+            boolean slain = false;
+            for (int i = 0; i < 20 * 20 && !dead && !slain; i += 20) {
+                slain = world.getServer().computeOnServer(server -> {
+                    ServerLevel end = server.getLevel(net.minecraft.world.level.Level.END);
+                    return end.getDragonFight() != null && end.getDragonFight().hasPreviouslyKilledDragon();
+                });
+                if (!slain) context.waitTicks(20);
+            }
             float dragonHealth = context.computeOnClient(client -> {
                 for (var e : client.level.entitiesForRendering()) if (e instanceof EnderDragon d) return d.getHealth();
                 return 0F;
