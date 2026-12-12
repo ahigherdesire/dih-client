@@ -90,6 +90,8 @@ final class DragonRunner extends RunnerBase {
     private static final double HEAD_CLEAR = 7;
     /** How far from a perched dragon's head to keep out of the hole: it swings a few blocks as the dragon looks round. */
     private static final double PERCHED_HEAD_CLEAR = 5;
+    /** How far from a perched dragon's body its head can swing as it looks about, with a little to spare. */
+    private static final double HEAD_SWING = 9;
     /** How far from a dragon's body its wings reach as it takes off (each wing reaches out some 9 blocks). */
     private static final double WING_CLEAR = 11;
     /** Below this health the sword waits: the dragon bites and breathes at whoever stands by its head. */
@@ -370,7 +372,9 @@ final class DragonRunner extends RunnerBase {
                     digTicks = 0;
                     return Result.pause();
                 }
-                if (perched(dragon)) return fight(dragon, player);
+                // Perched with no hole made yet: carry on to the post and make one (the checks above keep the walk
+                // out of the flame, breath and the head's way), unless the next roar is under way.
+                if (perched(dragon) && (flameDue(dragon) || breathing(dragon))) return fight(dragon, player);
                 if (calcFailed) {
                     // No way there just now (breath, a crater, the dragon in the way): try the next side.
                     if (++postFails > 8) return Result.failed("no way to the ground by the exit portal at " + target.toShortString());
@@ -575,6 +579,8 @@ final class DragonRunner extends RunnerBase {
         Vec3 at = Vec3.atBottomCenterOf(spot);
         if (horizontalDistanceSqr(flame, at) < FLAME_CLEAR * FLAME_CLEAR) return false;
         // From the third flame the perch can end with it: taking off, the wings throw what is near the body high.
+        // The head swings round the body as the dragon looks about, out to some 6.5 blocks: past its reach.
+        if (dragon != null && horizontalDistanceSqr(dragon.position(), at) < HEAD_SWING * HEAD_SWING) return false;
         if (dragon != null && flames >= 3) {
             if (horizontalDistanceSqr(dragon.position(), at) < WING_CLEAR * WING_CLEAR) return false;
             // Nor in front of the head, the way it will fly off.
@@ -722,9 +728,10 @@ final class DragonRunner extends RunnerBase {
             // Beds left: they do the damage, from the hole. Out of it, keep off the head, which swings about as the
             // dragon looks round and hits for ten.
             doing = "off the head";
-            if (head.distanceToSqr(player) < PERCHED_HEAD_CLEAR * PERCHED_HEAD_CLEAR) {
+            boolean nearBody = horizontalDistanceSqr(dragon.position(), player.position()) < HEAD_SWING * HEAD_SWING;
+            if (nearBody || head.distanceToSqr(player) < PERCHED_HEAD_CLEAR * PERCHED_HEAD_CLEAR) {
                 lookDown(player);
-                return walk(new GoalRunAway((int) PERCHED_HEAD_CLEAR + 1, head.blockPosition()));
+                return walk(new GoalRunAway((int) HEAD_SWING + 1, nearBody ? dragon.blockPosition() : head.blockPosition()));
             }
             safeLook(head.getBoundingBox().getCenter(), player);
             return Result.pause();
