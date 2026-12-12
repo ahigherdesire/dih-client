@@ -476,7 +476,7 @@ final class DragonRunner extends RunnerBase {
                     // Once the roar is under way the flame comes before the walk is done: wait for the next look round.
                     boolean roaring = dragon.getPhaseManager().getCurrentPhase().getPhase()
                             == net.minecraft.world.entity.boss.enderdragon.phases.EnderDragonPhase.SITTING_ATTACKING
-                            && Vec3.atBottomCenterOf(hole).distanceTo(player.position()) > 1.5;
+                            && hole != null && Vec3.atBottomCenterOf(hole).distanceTo(player.position()) > 1.5;
                     if (hasBed() && holeDug && !inHole && bed == null && !breathOn(level, hole) && !headOverHole && !roaring) {
                         doing = "to hole";
                         lookDown(player);
