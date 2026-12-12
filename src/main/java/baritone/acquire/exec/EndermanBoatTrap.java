@@ -58,6 +58,9 @@ final class EndermanBoatTrap {
     private int breakTicks;
     private boolean givenUp;
     private int caughtId = -1;
+    /** Where the boat is going, fixed at the first try; and whether the boat item has been used. */
+    private BlockPos planned;
+    private boolean clicked;
 
     EndermanBoatTrap(ExecContext x) {
         this.x = x;
@@ -80,6 +83,8 @@ final class EndermanBoatTrap {
         givenUp = false;
         lureTicks = 0;
         placeTicks = 0;
+        planned = null;
+        clicked = false;
     }
 
     /** One tick of the trap against {@code enderman}. */
@@ -114,6 +119,8 @@ final class EndermanBoatTrap {
         }
         if (givenUp) return Step.NOT_USED;
         if (boat == null) {
+            // Already going down: see it through.
+            if (clicked) return place(player, enderman);
             if (!hasBoat()) return Step.NOT_USED;
             double d = player.distanceTo(enderman);
             // Too close, or already at us: no time to set it.
@@ -146,40 +153,52 @@ final class EndermanBoatTrap {
 
     /** Puts the boat down on the ground two blocks toward the enderman. */
     private Step place(LocalPlayer player, EnderMan enderman) {
-        Vec3 toward = enderman.position().subtract(player.position()).multiply(1, 0, 1).normalize();
-        BlockPos spot = BlockPos.containing(player.getX() + toward.x * BOAT_AHEAD, player.getY(), player.getZ() + toward.z * BOAT_AHEAD);
         Level level = ctx.world();
-        if (!standable(level, spot)) {
-            givenUp = true;
-            return Step.NOT_USED;
-        }
-        // A boat that came down: the trap is set.
-        for (AbstractBoat b : level.getEntitiesOfClass(AbstractBoat.class, new AABB(spot).inflate(2))) {
-            if (b.getPassengers().isEmpty()) {
-                if (boatId != b.getId()) x.logDirect("Boat down for the enderman.");
-                boatId = b.getId();
-                boatAt = spot;
-                lureTicks = 0;
-                placeTicks = 0;
-                return Step.HANDLED;
+        // A boat that came down where it was meant to go, or anywhere near once the item was used (the player
+        // drifts a step while it goes down): the trap is set.
+        if (planned != null) {
+            double reach = clicked ? 6 : 2;
+            for (AbstractBoat b : level.getEntitiesOfClass(AbstractBoat.class, player.getBoundingBox().inflate(reach))) {
+                if (b.getPassengers().isEmpty() && b.isAlive()) {
+                    if (boatId != b.getId()) x.logDirect("Boat down for the enderman.");
+                    boatId = b.getId();
+                    boatAt = b.blockPosition();
+                    lureTicks = 0;
+                    placeTicks = 0;
+                    clicked = false;
+                    planned = null;
+                    return Step.HANDLED;
+                }
             }
         }
-        if (++placeTicks > 40) {
+        if (planned == null) {
+            Vec3 toward = enderman.position().subtract(player.position()).multiply(1, 0, 1).normalize();
+            planned = BlockPos.containing(player.getX() + toward.x * BOAT_AHEAD, player.getY(), player.getZ() + toward.z * BOAT_AHEAD);
+            if (!standable(level, planned)) {
+                planned = null;
+                givenUp = true;
+                return Step.NOT_USED;
+            }
+        }
+        if (++placeTicks > 40 || (clicked && !hasBoat() && placeTicks > 20)) {
             givenUp = true;
+            planned = null;
             return Step.NOT_USED;
         }
+        if (clicked && !hasBoat()) return Step.HANDLED; // gone from the hand: wait for it to show up
         int slot = InventoryOps.toHotbar(ctx, s -> s.is(ItemTags.BOATS));
         if (slot < 0) return Step.NOT_USED;
         player.getInventory().setSelectedSlot(slot);
-        Vec3 top = Vec3.atBottomCenterOf(spot);
+        Vec3 top = Vec3.atBottomCenterOf(planned);
         Rotation look = RotationUtils.calcRotationFromVec3d(player.getEyePosition(), top, ctx.playerRotations());
         x.look(look, true);
         if (placeTicks % 5 == 4) {
             var hit = player.pick(x.reach(), 1.0F, false);
             if (hit instanceof net.minecraft.world.phys.BlockHitResult bh && bh.getDirection() == Direction.UP
-                    && bh.getBlockPos().equals(spot.below())) {
+                    && bh.getBlockPos().distManhattan(planned.below()) <= 1) {
                 ctx.minecraft().gameMode.useItem(player, InteractionHand.MAIN_HAND);
                 DihEntities.swing(player, InteractionHand.MAIN_HAND);
+                clicked = true;
             }
         }
         return Step.HANDLED;
