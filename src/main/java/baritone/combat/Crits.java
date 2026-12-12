@@ -50,14 +50,23 @@ public final class Crits {
         if (jump) {
             player.setSprinting(false);
             if (critting(player)) return hit(mc, player, target);
-            // On the ground: up we go, the hit comes on the way down. In the air rising: wait for the fall.
-            if (player.onGround()) player.jumpFromGround();
+            // On the ground: up we go, the hit comes on the way down. In the air rising: wait for the fall. Back
+            // down with no hit (under lag the fall can pass between two ticks): a plain hit, not another hop.
+            if (player.onGround()) {
+                if (jumped) return hit(mc, player, target);
+                player.jumpFromGround();
+                jumped = true;
+            }
             return false;
         }
         return hit(mc, player, target);
     }
 
+    /** A jump made for a crit with no swing since. */
+    private static boolean jumped;
+
     private static boolean hit(Minecraft mc, LocalPlayer player, Entity target) {
+        jumped = false;
         mc.gameMode.attack(player, target);
         DihEntities.swing(player, InteractionHand.MAIN_HAND);
         return true;

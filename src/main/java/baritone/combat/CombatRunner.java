@@ -135,6 +135,9 @@ public final class CombatRunner {
                 .shotIncoming(shot != null)
                 .build();
         Move move = CombatTactics.decide(s);
+        // A jump that came back down with no hit (under lag the fall can pass between two ticks): hit from the
+        // ground this time rather than hop on, taking hits, for a crit that never comes.
+        if (move == Move.JUMP && jumpedForCrit) move = Move.STRIKE;
         if (Boolean.getBoolean("dih.combat.trace") && (ctx.world().getGameTime() % 10 == 0 || move != last)) {
             System.out.println("[CombatRunner] " + move + " vs " + target.getType().toShortString() + "#" + target.getId()
                     + " " + Math.round(target.getHealth()) + "hp health " + Math.round(player.getHealth())
@@ -151,6 +154,9 @@ public final class CombatRunner {
     private static boolean aimsAtBody(Move move) {
         return move == Move.JUMP || move == Move.WAIT || move == Move.STRIKE;
     }
+
+    /** A jump for a crit was made and no swing yet: back on the ground, that crit was missed. */
+    private boolean jumpedForCrit;
 
     /** Lets go of every key the fight holds. */
     public void release() {
@@ -174,10 +180,12 @@ public final class CombatRunner {
                 if (++lookTicks >= 2 && player.getAttackStrengthScale(0.5F) >= CombatTactics.READY) {
                     ctx.minecraft().gameMode.attack(player, target);
                     DihEntities.swing(player, InteractionHand.MAIN_HAND);
+                    jumpedForCrit = false;
                 }
                 return null;
             }
             case JUMP -> {
+                jumpedForCrit = true;
                 selectWeapon(player);
                 look(centre);
                 lookTicks++;
