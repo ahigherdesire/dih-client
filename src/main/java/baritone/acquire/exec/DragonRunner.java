@@ -580,6 +580,7 @@ final class DragonRunner extends RunnerBase {
                 // A perched dragon's head swings round its body: never a spot in its reach, nor a way past it.
                 boolean sitting = perched(dragon);
                 if (sitting && horizontalDistanceSqr(dragon.position(), Vec3.atBottomCenterOf(spot)) < HEAD_SWING * HEAD_SWING) continue;
+                if (sitting && inTakeoffPath(dragon, Vec3.atBottomCenterOf(spot))) continue;
                 if (danger != null && horizontalDistanceSqr(danger, Vec3.atBottomCenterOf(spot)) < (dangerReach + 1) * (dangerReach + 1)) continue;
                 // Short walks first, and none that cross a cloud on the way.
                 double cost = distance + (crossesBreath(level, player.position(), Vec3.atBottomCenterOf(spot)) ? 20 : 0)
@@ -642,17 +643,10 @@ final class DragonRunner extends RunnerBase {
         // From the third flame the perch can end with it: taking off, the wings throw what is near the body high.
         // The head swings round the body as the dragon looks about, out to some 6.5 blocks: past its reach.
         if (dragon != null && horizontalDistanceSqr(dragon.position(), at) < HEAD_SWING * HEAD_SWING) return false;
-        if (dragon != null && flames >= 3) {
-            if (horizontalDistanceSqr(dragon.position(), at) < WING_CLEAR * WING_CLEAR) return false;
-            // Nor in front of the head, the way it will fly off.
-            double fx = dragon.head.getX() - dragon.getX();
-            double fz = dragon.head.getZ() - dragon.getZ();
-            double sx = at.x - dragon.getX();
-            double sz = at.z - dragon.getZ();
-            double fl = Math.sqrt(fx * fx + fz * fz);
-            double sl = Math.sqrt(sx * sx + sz * sz);
-            if (fl > 1e-3 && sl > 1e-3 && (fx * sx + fz * sz) / (fl * sl) > Math.cos(Math.toRadians(50))) return false;
-        }
+        // Any perch can end at once (a quarter of its health taken, nobody in sight): past the wings, and out of
+        // the way it will fly off.
+        if (dragon != null && horizontalDistanceSqr(dragon.position(), at) < WING_CLEAR * WING_CLEAR) return false;
+        if (inTakeoffPath(dragon, at)) return false;
         for (AreaEffectCloud cloud : level.getEntitiesOfClass(AreaEffectCloud.class, new AABB(spot).inflate(12))) {
             double reach = Math.max(7, cloud.getRadius()) + 1.5;
             if (horizontalDistanceSqr(cloud.position(), at) < reach * reach) return false;
@@ -745,6 +739,18 @@ final class DragonRunner extends RunnerBase {
             return round != null ? round : new GoalXZ((int) Math.floor(behind.x), (int) Math.floor(behind.z));
         }
         return new GoalBlock(hole);
+    }
+
+    /** Whether {@code at} lies in front of a perched dragon's head, the way it flies off: within 50 degrees, 30 out. */
+    private static boolean inTakeoffPath(EnderDragon dragon, Vec3 at) {
+        if (!perched(dragon)) return false;
+        double fx = dragon.head.getX() - dragon.getX();
+        double fz = dragon.head.getZ() - dragon.getZ();
+        double sx = at.x - dragon.getX();
+        double sz = at.z - dragon.getZ();
+        double fl = Math.sqrt(fx * fx + fz * fz);
+        double sl = Math.sqrt(sx * sx + sz * sz);
+        return fl > 1e-3 && sl > 1e-3 && sl < 30 && (fx * sx + fz * sz) / (fl * sl) > Math.cos(Math.toRadians(50));
     }
 
     /** A spot {@code distance} out from the dragon's body, straight past the player. */
