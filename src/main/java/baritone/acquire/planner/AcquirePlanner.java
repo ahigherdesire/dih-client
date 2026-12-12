@@ -174,7 +174,7 @@ public final class AcquirePlanner {
      * The speedrun's End checkpoint: beds to blow the dragon up with while it perches, and blocks to bridge to the
      * island and to hide behind. Beds of any one colour.
      */
-    public static final int SPEEDRUN_BEDS = 5;
+    public static final int SPEEDRUN_BEDS = 7;
     private static final List<Gear> SPEEDRUN_END_GEAR = List.of(
             gear(SPEEDRUN_BEDS, "white_bed", "black_bed", "brown_bed", "gray_bed", "light_gray_bed", "red_bed",
                     "orange_bed", "yellow_bed", "lime_bed", "green_bed", "cyan_bed", "light_blue_bed", "blue_bed",

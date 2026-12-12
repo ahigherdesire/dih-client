@@ -87,8 +87,9 @@ final class LocateRunner extends RunnerBase {
                     target = feet.offset(dx * EXPLORE_BLOCKS, 0, dz * EXPLORE_BLOCKS);
                     x.logDirect("No fortress position known: exploring toward " + target.getX() + " " + target.getZ() + ".");
                 } else {
-                    x.logDirect((stronghold() ? "Stronghold portal room at " + target.getX() + " " + target.getY() + " "
-                            : "Nether fortress at ") + target.getX() + " " + target.getZ() + ".");
+                    x.logDirect(stronghold()
+                            ? "Stronghold portal room at " + target.getX() + " " + target.getY() + " " + target.getZ() + "."
+                            : "Nether fortress at " + target.getX() + " " + target.getZ() + ".");
                 }
                 state = State.GO;
                 return Result.pause();

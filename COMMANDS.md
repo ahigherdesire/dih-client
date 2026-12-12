@@ -1313,7 +1313,7 @@ it needs the seed (`#seedinput`). At the portal room it puts an eye in every emp
 waits by the exit portal and fights the dragon each time it perches. It keeps out of dragon breath, fireballs, fire,
 the swinging head and, as the dragon takes off, the wings, and fights off endermen that come for it.
 
-A speedrun takes the route speedrunners do: 5 beds first instead of armour, a stone sword for the Nether, 6 blaze rods
+A speedrun takes the route speedrunners do: 7 beds first instead of armour, a stone sword for the Nether, 6 blaze rods
 and 12 pearls instead of 7 and 16, and 32 blocks for the End. It blows the dragon up with beds while it perches,
 from a one-deep hole by the exit portal, crouched, between the dragon's flames. Each blast is worked out first with
 the game's own explosion maths. A bed is only set off when the damage leaves you 3 hearts to spare for a wrong guess

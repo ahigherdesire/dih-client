@@ -91,7 +91,7 @@ public final class SpeedrunEndGameTest implements FabricClientGameTest {
                     "/give @p minecraft:iron_pickaxe",
                     "/give @p minecraft:stone_sword",
                     "/give @p minecraft:cobblestone 64",
-                    "/give @p minecraft:white_bed 4",
+                    "/give @p minecraft:white_bed " + baritone.acquire.planner.AcquirePlanner.SPEEDRUN_BEDS,
                     "/give @p minecraft:cooked_beef 32")) {
                 world.getServer().runCommand(command);
             }
@@ -137,7 +137,7 @@ public final class SpeedrunEndGameTest implements FabricClientGameTest {
                     "/item replace entity @p armor.head with minecraft:carved_pumpkin",
                     "/effect give @p minecraft:slow_falling 20",
                     "/execute in minecraft:the_end run tp @p 0 100 16 0 70",
-                    "/give @p minecraft:white_bed 8",
+                    "/give @p minecraft:white_bed " + baritone.acquire.planner.AcquirePlanner.SPEEDRUN_BEDS,
                     "/give @p minecraft:stone_sword",
                     "/give @p minecraft:stone_pickaxe",
                     "/give @p minecraft:cobblestone 64",
@@ -176,7 +176,7 @@ public final class SpeedrunEndGameTest implements FabricClientGameTest {
             if (dead) fail(context, "died fighting the dragon (dragon at " + dragonHealth + ")", events);
             if (!slain) fail(context, "the dragon lives (" + dragonHealth + " health)", events);
             return String.format("dragon (%s crystals) dead in %.1f game minutes, %d beds used, lowest health %.0f",
-                    keepCrystals ? "with" : "no", took / 1200.0, 8 - bedsLeft, lowest[0]);
+                    keepCrystals ? "with" : "no", took / 1200.0, baritone.acquire.planner.AcquirePlanner.SPEEDRUN_BEDS - bedsLeft, lowest[0]);
         }
     }
 

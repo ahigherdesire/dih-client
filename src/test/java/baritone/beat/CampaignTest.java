@@ -110,8 +110,8 @@ final class CampaignTest {
 
     @Test
     void theSpeedrunSkipsTheGearAndWantsFewerRodsAndPearls() {
-        assertEquals(List.of(new Goal.ItemGoal("minecraft:white_bed", 5)), Phase.GEAR.goals(have(Map.of()), true));
-        assertEquals(List.of(), Phase.GEAR.goals(have(Map.of("minecraft:red_bed", 5)), true));
+        assertEquals(List.of(new Goal.ItemGoal("minecraft:white_bed", Phase.SPEEDRUN_BEDS)), Phase.GEAR.goals(have(Map.of()), true));
+        assertEquals(List.of(), Phase.GEAR.goals(have(Map.of("minecraft:red_bed", Phase.SPEEDRUN_BEDS)), true));
         assertEquals(List.of(new Goal.ItemGoal("minecraft:blaze_rod", Phase.SPEEDRUN_BLAZE_RODS)),
                 Phase.BLAZE_RODS.goals(have(Map.of()), true));
         assertEquals(List.of(new Goal.ItemGoal("minecraft:ender_pearl", Phase.SPEEDRUN_PEARLS)),
@@ -132,7 +132,7 @@ final class CampaignTest {
         // Stopped: time passing doesn't count.
         campaign.tick(500_000);
         assertEquals(61_500, campaign.runMillis());
-        assertEquals("Phase 1/9: beds 0/5 [1:01]", campaign.statusLine(have(Map.of())));
+        assertEquals("Phase 1/9: beds 0/" + Phase.SPEEDRUN_BEDS + " [1:01]", campaign.statusLine(have(Map.of())));
         assertEquals("1:02:03", Campaign.clock(3_723_000));
 
         CampaignStore store = new CampaignStore(dir);
