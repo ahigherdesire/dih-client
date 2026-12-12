@@ -149,8 +149,13 @@ final class EndermanBoatTrap {
         away = away.normalize();
         BlockPos stand = BlockPos.containing(b.x + away.x * 1.8, player.getY(), b.z + away.z * 1.8);
         if (!ctx.playerFeet().equals(stand) && standable(ctx.world(), stand)) return Step.move(new GoalBlock(stand));
-        // Its eyes, for real (not a silent look): a stare is what sets it on us.
-        x.lookAt(enderman.getEyePosition(), true);
+        // Its eyes, for real (not a silent look): a stare is what sets it on us. Once it's angry, look away, down at
+        // the boat: an angry enderman being looked at stands frozen, and it's meant to come at us through the boat.
+        if (enderman.isCreepy()) {
+            x.lookAt(Vec3.atBottomCenterOf(boat.blockPosition()), true);
+        } else {
+            x.lookAt(enderman.getEyePosition(), true);
+        }
         return Step.HANDLED;
     }
 
