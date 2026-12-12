@@ -161,7 +161,39 @@ final class DragonRunner extends RunnerBase {
             lost = 0;
         }
 
-        // An enderman set on us: fight it off before anything else.
+        if (!Float.isNaN(predicted) && ++sinceBlast == 10) {
+            if (trace()) System.out.println("[DragonRunner] blast: predicted " + Math.round(predicted) + ", took "
+                    + Math.round(healthBefore - health(player)));
+            predicted = Float.NaN;
+        }
+
+        // Standing in fire (a bed blast sets the ground alight): out of it, away from every burning block near.
+        BlockPos fire = fireTouching(level, player);
+        if (fire != null) {
+            bed = null;
+            unsneak();
+            stopBreaking();
+            lookDown(player);
+            leaveEnderman();
+            doing = "fire at " + fire.toShortString();
+            return walk(new GoalRunAway(4, fire));
+        }
+
+        // Dragon breath on the ground: walk out of it first.
+        AreaEffectCloud breath = breathNear(level, player);
+        if (breath != null) {
+            bed = null;
+            unsneak();
+            stopBreaking();
+            lookDown(player);
+            leaveEnderman();
+            doing = "breath at " + breath.blockPosition().toShortString() + " r" + Math.round(breath.getRadius());
+            if (escapeTo == null || !clearOfBreath(level, escapeTo)) escapeTo = escape(level, player, null, 0);
+            return walk(escapeTo == null ? new GoalRunAway(BREATH_DISTANCE + 8, breath.blockPosition())
+                    : new GoalXZ(escapeTo.getX(), escapeTo.getZ()));
+        }
+        escapeTo = null;
+        // An enderman set on us: fight it off, once out of fire and breath (those hurt faster than it does).
         EnderMan angry = angryEnderman(level, player);
         CombatRunner combat = CombatRunner.of(x.baritone);
         if (angry != null) {
@@ -177,36 +209,6 @@ final class DragonRunner extends RunnerBase {
             fightingEnderman = false;
         }
 
-        if (!Float.isNaN(predicted) && ++sinceBlast == 10) {
-            if (trace()) System.out.println("[DragonRunner] blast: predicted " + Math.round(predicted) + ", took "
-                    + Math.round(healthBefore - health(player)));
-            predicted = Float.NaN;
-        }
-
-        // Standing in fire (a bed blast sets the ground alight): out of it, away from every burning block near.
-        BlockPos fire = fireTouching(level, player);
-        if (fire != null) {
-            bed = null;
-            unsneak();
-            stopBreaking();
-            lookDown(player);
-            doing = "fire at " + fire.toShortString();
-            return walk(new GoalRunAway(4, fire));
-        }
-
-        // Dragon breath on the ground: walk out of it first.
-        AreaEffectCloud breath = breathNear(level, player);
-        if (breath != null) {
-            bed = null;
-            unsneak();
-            stopBreaking();
-            lookDown(player);
-            doing = "breath at " + breath.blockPosition().toShortString() + " r" + Math.round(breath.getRadius());
-            if (escapeTo == null || !clearOfBreath(level, escapeTo)) escapeTo = escape(level, player, null, 0);
-            return walk(escapeTo == null ? new GoalRunAway(BREATH_DISTANCE + 8, breath.blockPosition())
-                    : new GoalXZ(escapeTo.getX(), escapeTo.getZ()));
-        }
-        escapeTo = null;
         // A dragon that isn't perched hurts what its head and wings touch: never stand near it then.
         if (dragon != null && !perched(dragon) && dragon.head.distanceToSqr(player) < HEAD_CLEAR * HEAD_CLEAR) {
             bed = null;
@@ -845,12 +847,23 @@ final class DragonRunner extends RunnerBase {
     }
 
     /** The nearest enderman that is set on the player (screaming, shaking), within {@link #ENDERMAN_FIGHT}. */
+    private void leaveEnderman() {
+        if (!fightingEnderman) return;
+        CombatRunner.of(x.baritone).release();
+        fightingEnderman = false;
+    }
+
     private static EnderMan angryEnderman(Level level, LocalPlayer player) {
         EnderMan nearest = null;
         double best = ENDERMAN_FIGHT * ENDERMAN_FIGHT;
         for (EnderMan enderman : level.getEntitiesOfClass(EnderMan.class, player.getBoundingBox().inflate(ENDERMAN_FIGHT))) {
             if (!enderman.isCreepy() || !enderman.isAlive()) continue;
             double d = enderman.distanceToSqr(player);
+            // Creepy is any target, the dragon too (its breath hurts them): on us only if close, or facing us.
+            if (d > 4 * 4) {
+                Vec3 to = player.getEyePosition().subtract(enderman.getEyePosition()).normalize();
+                if (enderman.getViewVector(1.0F).dot(to) < 0.85) continue;
+            }
             if (d < best) {
                 best = d;
                 nearest = enderman;
