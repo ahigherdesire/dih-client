@@ -80,6 +80,8 @@ final class KillRunner extends RunnerBase {
     /** No floor was left to walk to: not looked for again this step. */
     private boolean noFloor;
     private final CombatRunner combat;
+    /** Endermen with a boat to hand: trapped in it, where they can't teleport, then hit. */
+    private final EndermanBoatTrap trap;
     private State state = State.SEEK;
     private LivingEntity target;
     private Vec3 killSpot;
@@ -95,6 +97,7 @@ final class KillRunner extends RunnerBase {
         this.type = key == null ? null : BuiltInRegistries.ENTITY_TYPE.getOptional(key).orElse(null);
         this.drop = InventoryReader.itemOf(step.item());
         this.combat = CombatRunner.of(x.baritone);
+        this.trap = new EndermanBoatTrap(x);
     }
 
     @Override
@@ -106,6 +109,9 @@ final class KillRunner extends RunnerBase {
         for (int guard = 0; guard < 4; guard++) {
             switch (state) {
                 case SEEK -> {
+                    // The boat from the last trap: broken and picked up before the next.
+                    EndermanBoatTrap.Step recovering = trap.recover();
+                    if (recovering != null) return recovering.goal() == null ? Result.pause() : follow(recovering.goal());
                     if (rest()) return Result.pause();
                     target = nearestTarget();
                     if (target == null) {
@@ -122,6 +128,7 @@ final class KillRunner extends RunnerBase {
                     }
                     ticks = 0;
                     roamGoal = null;
+                    trap.reset();
                     state = State.FIGHT;
                 }
                 case FIGHT -> {
@@ -145,6 +152,13 @@ final class KillRunner extends RunnerBase {
                         state = State.SEEK;
                         ticks = 0;
                         return Result.pause();
+                    }
+                    if (target instanceof net.minecraft.world.entity.monster.EnderMan enderman) {
+                        EndermanBoatTrap.Step step = trap.tick(enderman);
+                        if (step.kind() != EndermanBoatTrap.Kind.NOT_USED) {
+                            combat.release();
+                            return step.goal() == null ? Result.pause() : follow(step.goal());
+                        }
                     }
                     Goal goal = combat.tick(target);
                     return goal == null ? Result.pause() : follow(goal);
