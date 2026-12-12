@@ -211,6 +211,21 @@ final class DragonRunner extends RunnerBase {
         boolean wingsLow = current == net.minecraft.world.entity.boss.enderdragon.phases.EnderDragonPhase.TAKEOFF
                 || (current == net.minecraft.world.entity.boss.enderdragon.phases.EnderDragonPhase.LANDING
                 && dragon.getY() < player.getY() + 12);
+        boolean takeoff = current == net.minecraft.world.entity.boss.enderdragon.phases.EnderDragonPhase.TAKEOFF;
+        if (takeoff) {
+            // It flies off the way its head points, at the player: out of its way to the side, not straight away.
+            Vec3 aside = asideOf(dragon, player);
+            if (horizontalDistanceSqr(aside, player.position()) > 2 * 2) {
+                bed = null;
+                unsneak();
+                stopBreaking();
+                lookDown(player);
+                doing = "aside of the takeoff";
+                return walk(new GoalXZ((int) Math.round(aside.x), (int) Math.round(aside.z)));
+            }
+            doing = "aside of the takeoff";
+            return Result.pause();
+        }
         if (wingsLow && podium != null) {
             // Round the portal, not the body, which wanders as it comes down: a fixed spot, out of their reach.
             Vec3 centre = Vec3.atBottomCenterOf(podium);
@@ -331,6 +346,8 @@ final class DragonRunner extends RunnerBase {
             case TO_ISLAND -> {
                 BlockPos feet = ctx.playerFeet();
                 if (podium == null || feet.distSqr(new BlockPos(0, feet.getY(), 0)) > 48 * 48) {
+                    // Thrown through the air (wings, a blast): no path from there, so land first.
+                    if (!player.onGround() && !player.isInWater()) return Result.pause();
                     if (calcFailed) return Result.failed("no way to the main End island from " + feet.toShortString());
                     lookDown(player);
                     return walk(new GoalXZ(0, POST_DISTANCE));
@@ -558,12 +575,53 @@ final class DragonRunner extends RunnerBase {
         Vec3 at = Vec3.atBottomCenterOf(spot);
         if (horizontalDistanceSqr(flame, at) < FLAME_CLEAR * FLAME_CLEAR) return false;
         // From the third flame the perch can end with it: taking off, the wings throw what is near the body high.
-        if (dragon != null && flames >= 3 && horizontalDistanceSqr(dragon.position(), at) < WING_CLEAR * WING_CLEAR) return false;
+        if (dragon != null && flames >= 3) {
+            if (horizontalDistanceSqr(dragon.position(), at) < WING_CLEAR * WING_CLEAR) return false;
+            // Nor in front of the head, the way it will fly off.
+            double fx = dragon.head.getX() - dragon.getX();
+            double fz = dragon.head.getZ() - dragon.getZ();
+            double sx = at.x - dragon.getX();
+            double sz = at.z - dragon.getZ();
+            double fl = Math.sqrt(fx * fx + fz * fz);
+            double sl = Math.sqrt(sx * sx + sz * sz);
+            if (fl > 1e-3 && sl > 1e-3 && (fx * sx + fz * sz) / (fl * sl) > Math.cos(Math.toRadians(50))) return false;
+        }
         for (AreaEffectCloud cloud : level.getEntitiesOfClass(AreaEffectCloud.class, new AABB(spot).inflate(12))) {
             double reach = Math.max(7, cloud.getRadius()) + 1.5;
             if (horizontalDistanceSqr(cloud.position(), at) < reach * reach) return false;
         }
         return true;
+    }
+
+    /**
+     * A spot out of a taking-off dragon's way: to the side of the line it faces along, on the side the player is
+     * already, past the reach of its wings.
+     */
+    private static Vec3 asideOf(EnderDragon dragon, LocalPlayer player) {
+        double fx = dragon.head.getX() - dragon.getX();
+        double fz = dragon.head.getZ() - dragon.getZ();
+        double fl = Math.sqrt(fx * fx + fz * fz);
+        if (fl < 1e-3) {
+            fx = 1;
+            fz = 0;
+            fl = 1;
+        }
+        fx /= fl;
+        fz /= fl;
+        double px = player.getX() - dragon.getX();
+        double pz = player.getZ() - dragon.getZ();
+        double along = px * fx + pz * fz;
+        double lx = px - fx * along;
+        double lz = pz - fz * along;
+        double ll = Math.sqrt(lx * lx + lz * lz);
+        if (ll < 0.5) {
+            lx = -fz;
+            lz = fx;
+            ll = 1;
+        }
+        double side = Math.max(WING_CLEAR + 4, ll);
+        double keep = Math.max(-6, Math.min(6, along));
+        return new Vec3(dragon.getX() + fx * keep + lx / ll * side, player.getY(), dragon.getZ() + fz * keep + lz / ll * side);
     }
 
     /** Where the flame's cloud goes: on the ground two and a half blocks out in front of the head. */
