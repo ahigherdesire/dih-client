@@ -209,7 +209,9 @@ final class DragonRunner extends RunnerBase {
         }
         escapeTo = null;
         // Standing in fire (a bed blast sets the ground alight): out of it, away from every burning block near.
-        BlockPos fire = fireTouching(level, player);
+        // By a perched body, only fire the player is in: a step out toward the head costs ten, the fire one or two.
+        boolean byBody = perched(dragon) && horizontalDistanceSqr(dragon.position(), player.position()) < HEAD_SWING * HEAD_SWING;
+        BlockPos fire = fireTouching(level, player, byBody ? 0 : 0.3);
         if (fire != null) {
             dropBed();
             unsneak();
@@ -220,6 +222,7 @@ final class DragonRunner extends RunnerBase {
             // By hand: Baritone keeps clear of fire and finds no way out of the middle of it.
             BlockPos out = outOfFire(level, player, dragon);
             if (out != null) return stepTo(out, player);
+            if (byBody) return Result.pause();
             return walk(new GoalRunAway(4, fire));
         }
 
@@ -1471,8 +1474,8 @@ final class DragonRunner extends RunnerBase {
     }
 
     /** A fire block touching the player (or right under its feet), or null. */
-    private static BlockPos fireTouching(Level level, LocalPlayer player) {
-        AABB box = player.getBoundingBox().inflate(0.3, 0, 0.3).expandTowards(0, -0.2, 0);
+    private static BlockPos fireTouching(Level level, LocalPlayer player, double margin) {
+        AABB box = player.getBoundingBox().inflate(margin, 0, margin).expandTowards(0, -0.2, 0);
         for (BlockPos pos : BlockPos.betweenClosed(BlockPos.containing(box.minX, box.minY, box.minZ),
                 BlockPos.containing(box.maxX, box.maxY, box.maxZ))) {
             BlockState state = level.getBlockState(pos);
