@@ -1233,6 +1233,11 @@ final class DragonRunner extends RunnerBase {
             sinceBlast = 0;
             beds++;
             x.logDirect("Bed " + beds + " set off under the dragon (" + Math.round(dragon.getHealth()) + " health left).");
+            // Gone, though the client may show it a few ticks more until the server's word comes: not a bed to
+            // click again.
+            strayBeds.remove(bed);
+            bed = null;
+            return Result.pause();
         }
         dropBed();
         return Result.pause();
