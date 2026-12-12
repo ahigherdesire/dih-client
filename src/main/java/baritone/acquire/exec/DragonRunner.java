@@ -54,12 +54,12 @@ final class DragonRunner extends RunnerBase {
 
     private enum State { TO_ISLAND, POST, DIG, WAIT }
 
-    /** Where to wait, as a distance from the exit portal's middle. */
     /**
      * How far from the portal's middle to wait, the hole one block in from there. A perched dragon points its head at
-     * the player, about 6.5 out: nearer, the head rests over the hole and hits for ten on the way in.
+     * the player, about 6.5 out, and swings it out to some 10; a perch that takes a quarter of its health ends at once,
+     * and the wings throw what is within some 10.5 as it lifts off. The hole is past both.
      */
-    private static final int POST_DISTANCE = 10;
+    private static final int POST_DISTANCE = 12;
     /** Bed explosions: power 5 in the End, reaching twice that. */
     static final float BED_POWER = 5;
     /** Health (half hearts) to keep after a blast, the worst case: 3 hearts, and one more for the fire it starts. */
