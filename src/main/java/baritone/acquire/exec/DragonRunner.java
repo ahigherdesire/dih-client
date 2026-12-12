@@ -92,6 +92,8 @@ final class DragonRunner extends RunnerBase {
     private static final double PERCHED_HEAD_CLEAR = 5;
     /** How far from a perched dragon's body its head can swing as it looks about, with a little to spare. */
     private static final double HEAD_SWING = 9;
+    /** Ticks to stay down in a pit after the last sign of an angry enderman. */
+    private static final int PIT_CALM_TICKS = 60;
     /** How far from a dragon's body its wings reach as it takes off (each wing reaches out some 9 blocks). */
     private static final double WING_CLEAR = 11;
     /** Below this health the sword waits: the dragon bites and breathes at whoever stands by its head. */
@@ -272,6 +274,11 @@ final class DragonRunner extends RunnerBase {
             bed = null;
             stopBreaking();
             doing = "enderman";
+            calmTicks = 0;
+            // No armour and a stone sword lose to an enderman face to face. Two deep in the ground it can't reach
+            // (a mob's reach doesn't go up or down), and its legs are still in reach of the sword.
+            Result pit = pitDefence(level, player, angry);
+            if (pit != null) return pit;
             // In the hole, or by a perched head (it swings and hits for ten): hit it when it comes, never chase it.
             boolean holdOn = (hole != null && ctx.playerFeet().equals(hole)) || (perched(dragon)
                     && dragon.head.distanceToSqr(player) < (PERCHED_HEAD_CLEAR + 2) * (PERCHED_HEAD_CLEAR + 2));
@@ -294,6 +301,15 @@ final class DragonRunner extends RunnerBase {
         if (fightingEnderman) {
             combat.release();
             fightingEnderman = false;
+        }
+        // Down in a pit: stay a few seconds after the enderman is gone (it may only be looking away), then on.
+        if (pitGroundY != null) {
+            if (++calmTicks < PIT_CALM_TICKS && inPit(player)) {
+                doing = "in the pit";
+                lookDown(player);
+                return Result.pause();
+            }
+            pitGroundY = null;
         }
 
         // A fireball on its way: it was aimed where the player stands, so get away from there.
@@ -324,7 +340,7 @@ final class DragonRunner extends RunnerBase {
             } else {
                 phaseTicks++;
             }
-            Vec3 flame = flameDue(dragon) ? flameCentre(dragon) : null;
+            Vec3 flame = flameDue(dragon) && !inPit(player) ? flameCentre(dragon) : null;
             if (flame != null && horizontalDistanceSqr(flame, player.position()) < FLAME_CLEAR * FLAME_CLEAR) {
                 // Set off what's placed, it's one click; only from where it was meant to go off, standing still.
                 if (bed != null && player.onGround() && player.getDeltaMovement().horizontalDistanceSqr() < 1e-4) {
@@ -764,6 +780,9 @@ final class DragonRunner extends RunnerBase {
     }
 
     private float lastHealth = -1;
+    /** The feet height of the ground a pit is dug down from, while one is in use against an enderman. */
+    private Integer pitGroundY;
+    private int calmTicks;
     /** The enderman that last hit the player, and when (the player's tickCount). */
     private int hitById = -1;
     private int hitAt = Integer.MIN_VALUE / 2;
@@ -1039,6 +1058,75 @@ final class DragonRunner extends RunnerBase {
     }
 
     /** The nearest enderman that is set on the player (screaming, shaking), within {@link #ENDERMAN_FIGHT}. */
+    /**
+     * One tick of the pit defence: dig down to two below the ground (straight down, end stone only, a floor under it),
+     * then hit the enderman's legs whenever they are in reach. Null when no pit can be dug here.
+     */
+    private Result pitDefence(Level level, LocalPlayer player, EnderMan angry) {
+        BlockPos feet = ctx.playerFeet();
+        if (pitGroundY == null) {
+            // From the bed hole, the ground is a block up.
+            pitGroundY = hole != null && feet.equals(hole) ? feet.getY() + 1 : feet.getY();
+        }
+        int depth = pitGroundY - feet.getY();
+        if (depth < 2) {
+            BlockPos below = feet.below();
+            boolean diggable = level.getBlockState(below).is(Blocks.END_STONE)
+                    && level.getBlockState(below.below()).isFaceSturdy(level, below.below(), Direction.UP)
+                    && x.hasTool(new baritone.acquire.model.ToolReq("pickaxe", 1, true));
+            if (!diggable || !player.onGround()) {
+                if (depth <= 0 && !diggable) {
+                    pitGroundY = null;
+                    return null;
+                }
+                return Result.pause();
+            }
+            doing = "digging a pit";
+            unsneak();
+            return digDown(below);
+        }
+        stopBreaking();
+        doing = "enderman, from the pit";
+        if (player.isWithinEntityInteractionRange(angry, -0.25D)) {
+            AABB box = angry.getBoundingBox();
+            Vec3 legs = new Vec3((box.minX + box.maxX) / 2, box.minY + 0.3, (box.minZ + box.maxZ) / 2);
+            selectSword(player);
+            x.lookAt(legs, true);
+            var trace = player.pick(x.reach(), 1.0F, false);
+            boolean clear = trace.getType() != net.minecraft.world.phys.HitResult.Type.BLOCK
+                    || trace.getLocation().distanceToSqr(player.getEyePosition()) >= legs.distanceToSqr(player.getEyePosition()) - 0.25;
+            if (clear && player.getAttackStrengthScale(0.5F) >= 0.95F) {
+                ctx.minecraft().gameMode.attack(player, angry);
+                DihEntities.swing(player, InteractionHand.MAIN_HAND);
+            }
+        } else {
+            lookDown(player);
+        }
+        return Result.pause();
+    }
+
+    /** One tick of breaking the block under the feet, looking straight down. */
+    private Result digDown(BlockPos pos) {
+        Rotation down = new Rotation(ctx.player().getYRot(), 90);
+        x.look(down, true);
+        int slot = InventoryOps.toHotbar(ctx, stack -> stack.getItem().toString().endsWith("_pickaxe"));
+        if (slot >= 0) ctx.player().getInventory().setSelectedSlot(slot);
+        if (!breaking) {
+            ctx.playerController().clickBlock(pos, Direction.UP);
+            breaking = true;
+        } else {
+            ctx.playerController().onPlayerDamageBlock(pos, Direction.UP);
+        }
+        DihEntities.swing(ctx.player(), InteractionHand.MAIN_HAND);
+        if (ctx.world().getBlockState(pos).isAir()) stopBreaking();
+        return Result.pause();
+    }
+
+    /** Whether the player's head is below the pit's ground: out of a mob's reach, and under breath lying there. */
+    private boolean inPit(LocalPlayer player) {
+        return pitGroundY != null && player.getBoundingBox().maxY < pitGroundY;
+    }
+
     private void leaveEnderman() {
         if (!fightingEnderman) return;
         CombatRunner.of(x.baritone).release();
@@ -1156,7 +1244,9 @@ final class DragonRunner extends RunnerBase {
             double reach = Math.min(7, cloud.getRadius() + 1) + 1.5;
             double dx = cloud.getX() - player.getX();
             double dz = cloud.getZ() - player.getZ();
-            if (dx * dx + dz * dz <= reach * reach && Math.abs(cloud.getY() - player.getY()) < 3) return cloud;
+            // A cloud lies flat on the ground: it reaches only what stands in it, not what is down a pit under it.
+            boolean sameLevel = cloud.getY() <= player.getBoundingBox().maxY && player.getY() <= cloud.getY() + 1;
+            if (dx * dx + dz * dz <= reach * reach && sameLevel) return cloud;
         }
         return null;
     }
