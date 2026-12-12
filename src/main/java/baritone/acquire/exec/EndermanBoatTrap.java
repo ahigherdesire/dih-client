@@ -39,13 +39,14 @@ final class EndermanBoatTrap {
         }
     }
 
-    /** Boat goes this far in front of the player, toward the enderman. */
-    private static final double BOAT_AHEAD = 2.0;
-    /** Only set a trap for an enderman this far or more: one nearer is already at us. */
+    /** Put the boat down from this near (horizontally): well inside the reach to the ground at its feet. */
+    private static final double PLACE_REACH = 3.2;
+    /** Ticks to get near enough and put the boat down before fighting it the usual way. */
+    private static final int PLACE_TICKS = 300;
+    /** Ticks for it to sit in a boat that came down by it. */
+    private static final int SIT_TICKS = 20;
+    /** For the trace: an enderman this near. */
     private static final double MIN_SET_DISTANCE = 5;
-    private static final double MAX_SET_DISTANCE = 28;
-    /** How long to wait for it to sit in the boat before fighting it the usual way. */
-    private static final int LURE_TICKS = 400;
     /** Hits on the boat to break it (fewer with a sword, but never more than this). */
     private static final int BREAK_TICKS = 120;
 
@@ -58,8 +59,7 @@ final class EndermanBoatTrap {
     private int breakTicks;
     private boolean givenUp;
     private int caughtId = -1;
-    /** Where the boat is going, fixed at the first try; and whether the boat item has been used. */
-    private BlockPos planned;
+    /** Whether the boat item has been used and its boat not seen yet. */
     private boolean clicked;
 
     EndermanBoatTrap(ExecContext x) {
@@ -83,7 +83,6 @@ final class EndermanBoatTrap {
         givenUp = false;
         lureTicks = 0;
         placeTicks = 0;
-        planned = null;
         clicked = false;
     }
 
@@ -104,7 +103,6 @@ final class EndermanBoatTrap {
 
     private Step decide(EnderMan enderman) {
         LocalPlayer player = ctx.player();
-        AbstractBoat boat = boat();
         // Caught: it can't teleport out. Hit it, crits when the jump is free.
         if (enderman.getVehicle() instanceof AbstractBoat) {
             if (caughtId != enderman.getId()) {
@@ -121,95 +119,78 @@ final class EndermanBoatTrap {
             return Step.move(new baritone.api.pathing.goals.GoalNear(enderman.blockPosition(), 2));
         }
         if (givenUp) return Step.NOT_USED;
-        if (boat == null) {
-            // Already going down: see it through.
-            if (clicked) return place(player, enderman);
-            if (!hasBoat()) return Step.NOT_USED;
-            double d = player.distanceTo(enderman);
-            // Too close, or already at us: no time to set it.
-            if (d < MIN_SET_DISTANCE || d > MAX_SET_DISTANCE || !player.onGround() || player.hurtTime > 0
-                    || enderNear(player, MIN_SET_DISTANCE)) {
-                return Step.NOT_USED;
-            }
-            return place(player, enderman);
+        // A boat came down and it didn't sit in it: fight it the usual way (the boat is picked up after).
+        if (boat() != null) {
+            if (++lureTicks > SIT_TICKS) givenUp = true;
+            return givenUp ? Step.NOT_USED : Step.HANDLED;
         }
-        // Set: look it in the eyes to bring it on, and keep the boat between us. Hurt, or one at us outside the
-        // boat (it came round, or another one did): no standing still for it, fight.
-        if (player.hurtTime > 0 || enderNear(player, 2.5)) {
+        if (clicked) return placed(player);
+        if (!hasBoat()) return Step.NOT_USED;
+        // Hurt, or another one at us: no time for it.
+        if (player.hurtTime > 0 || otherNear(player, enderman, 3)) return Step.NOT_USED;
+        if (++placeTicks > PLACE_TICKS) {
             givenUp = true;
             return Step.NOT_USED;
         }
-        if (++lureTicks > LURE_TICKS) {
-            givenUp = true;
-            return Step.NOT_USED;
-        }
-        Vec3 b = boat.position();
-        Vec3 away = b.subtract(enderman.position()).multiply(1, 0, 1);
-        if (away.lengthSqr() < 1e-4) away = b.subtract(player.position()).multiply(1, 0, 1);
-        away = away.normalize();
-        BlockPos stand = BlockPos.containing(b.x + away.x * 1.8, player.getY(), b.z + away.z * 1.8);
-        if (!ctx.playerFeet().equals(stand) && standable(ctx.world(), stand)) return Step.move(new GoalBlock(stand));
-        // Its eyes, for real (not a silent look): a stare is what sets it on us. Once it's angry, look away, down at
-        // the boat: an angry enderman being looked at stands frozen, and it's meant to come at us through the boat.
-        if (enderman.isCreepy()) {
-            x.lookAt(Vec3.atBottomCenterOf(boat.blockPosition()), true);
-        } else {
-            x.lookAt(enderman.getEyePosition(), true);
+        // Walk up to it (looking where we go, never in its eyes) and put the boat down where it stands: a mob a boat
+        // comes down on sits in it.
+        double d = horizontal(player.position(), enderman.position());
+        if (d > PLACE_REACH) return Step.move(new baritone.api.pathing.goals.GoalNear(enderman.blockPosition(), 2));
+        BlockPos under = enderman.blockPosition().below();
+        Level level = ctx.world();
+        if (!level.getBlockState(under).isFaceSturdy(level, under, Direction.UP)) return Step.HANDLED;
+        int slot = InventoryOps.toHotbar(ctx, s -> s.is(ItemTags.BOATS));
+        if (slot < 0) return Step.NOT_USED;
+        player.getInventory().setSelectedSlot(slot);
+        // The ground at its feet, a little toward us: under its legs, not up at its eyes.
+        Vec3 feet = enderman.position();
+        Vec3 toUs = player.position().subtract(feet).multiply(1, 0, 1);
+        if (toUs.lengthSqr() > 1e-4) toUs = toUs.normalize().scale(0.2);
+        Vec3 aim = new Vec3(feet.x + toUs.x, under.getY() + 1.0, feet.z + toUs.z);
+        x.look(RotationUtils.calcRotationFromVec3d(player.getEyePosition(), aim, ctx.playerRotations()), true);
+        var hit = player.pick(x.reach(), 1.0F, false);
+        if (hit instanceof net.minecraft.world.phys.BlockHitResult bh && bh.getDirection() == Direction.UP
+                && horizontal(bh.getLocation(), feet) <= 0.9) {
+            ctx.minecraft().gameMode.useItem(player, InteractionHand.MAIN_HAND);
+            DihEntities.swing(player, InteractionHand.MAIN_HAND);
+            clicked = true;
+            placeTicks = 0;
         }
         return Step.HANDLED;
     }
 
-    /** Puts the boat down on the ground two blocks toward the enderman. */
-    private Step place(LocalPlayer player, EnderMan enderman) {
-        Level level = ctx.world();
-        // A boat that came down where it was meant to go, or anywhere near once the item was used (the player
-        // drifts a step while it goes down): the trap is set.
-        if (planned != null) {
-            double reach = clicked ? 6 : 2;
-            for (AbstractBoat b : level.getEntitiesOfClass(AbstractBoat.class, player.getBoundingBox().inflate(reach))) {
-                if (b.getPassengers().isEmpty() && b.isAlive()) {
-                    if (boatId != b.getId()) x.logDirect("Boat down for the enderman.");
-                    boatId = b.getId();
-                    boatAt = b.blockPosition();
-                    lureTicks = 0;
-                    placeTicks = 0;
-                    clicked = false;
-                    planned = null;
-                    return Step.HANDLED;
-                }
+    /** After the boat item was used: the boat that came down (with the enderman in it, with luck). */
+    private Step placed(LocalPlayer player) {
+        for (AbstractBoat b : ctx.world().getEntitiesOfClass(AbstractBoat.class, player.getBoundingBox().inflate(6))) {
+            if (b.isAlive() && (b.getPassengers().isEmpty() || b.getPassengers().get(0) instanceof EnderMan)) {
+                boatId = b.getId();
+                boatAt = b.blockPosition();
+                clicked = false;
+                lureTicks = 0;
+                x.logDirect("Boat down on the enderman.");
+                return Step.HANDLED;
             }
         }
-        if (planned == null) {
-            Vec3 toward = enderman.position().subtract(player.position()).multiply(1, 0, 1).normalize();
-            planned = BlockPos.containing(player.getX() + toward.x * BOAT_AHEAD, player.getY(), player.getZ() + toward.z * BOAT_AHEAD);
-            if (!standable(level, planned)) {
-                planned = null;
-                givenUp = true;
-                return Step.NOT_USED;
-            }
-        }
-        if (++placeTicks > 40 || (clicked && !hasBoat() && placeTicks > 20)) {
+        // Still in the hand after a while: the click didn't take.
+        if (++placeTicks > 20) {
+            clicked = false;
+            if (hasBoat()) return Step.HANDLED;
             givenUp = true;
-            planned = null;
             return Step.NOT_USED;
         }
-        if (clicked && !hasBoat()) return Step.HANDLED; // gone from the hand: wait for it to show up
-        int slot = InventoryOps.toHotbar(ctx, s -> s.is(ItemTags.BOATS));
-        if (slot < 0) return Step.NOT_USED;
-        player.getInventory().setSelectedSlot(slot);
-        Vec3 top = Vec3.atBottomCenterOf(planned);
-        Rotation look = RotationUtils.calcRotationFromVec3d(player.getEyePosition(), top, ctx.playerRotations());
-        x.look(look, true);
-        if (placeTicks % 5 == 4) {
-            var hit = player.pick(x.reach(), 1.0F, false);
-            if (hit instanceof net.minecraft.world.phys.BlockHitResult bh && bh.getDirection() == Direction.UP
-                    && bh.getBlockPos().distManhattan(planned.below()) <= 1) {
-                ctx.minecraft().gameMode.useItem(player, InteractionHand.MAIN_HAND);
-                DihEntities.swing(player, InteractionHand.MAIN_HAND);
-                clicked = true;
-            }
-        }
         return Step.HANDLED;
+    }
+
+    private static double horizontal(Vec3 a, Vec3 b) {
+        return Math.hypot(a.x - b.x, a.z - b.z);
+    }
+
+    /** Another enderman, not sitting in a boat, within {@code distance} of the player. */
+    private boolean otherNear(LocalPlayer player, EnderMan target, double distance) {
+        for (EnderMan e : ctx.world().getEntitiesOfClass(EnderMan.class, player.getBoundingBox().inflate(distance))) {
+            if (e != target && e.isAlive() && !(e.getVehicle() instanceof AbstractBoat) && e.distanceTo(player) <= distance) return true;
+        }
+        return false;
     }
 
     /**
