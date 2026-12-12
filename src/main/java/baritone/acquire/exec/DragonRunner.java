@@ -403,9 +403,9 @@ final class DragonRunner extends RunnerBase {
                     digTicks = 0;
                     return Result.pause();
                 }
-                // Perched with no hole made yet: carry on to the post and make one (the checks above keep the walk
-                // out of the flame, breath and the head's way), unless the next roar is under way.
-                if (perched(dragon) && (flameDue(dragon) || breathing(dragon))) return fight(dragon, player);
+                // Perched with no hole made yet: no walk round a sitting dragon (its head turns after the player and
+                // reaches some 8 blocks from the portal); keep off it and make the hole once it flies.
+                if (perched(dragon)) return fight(dragon, player);
                 if (calcFailed) {
                     // No way there just now (breath, a crater, the dragon in the way): try the next side.
                     if (++postFails > 8) return Result.failed("no way to the ground by the exit portal at " + target.toShortString());
