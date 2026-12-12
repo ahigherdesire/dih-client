@@ -79,7 +79,11 @@ public final class SpeedrunEndGameTest implements FabricClientGameTest {
 
     private static String stronghold(ClientGameTestContext context) {
         try (TestSingleplayerContext world = world(context)) {
-            BlockPos room = world.getServer().computeOnServer(server -> portalRoom(server.overworld()));
+            // The one the bot goes for: the nearest not under water (it can't dig down through the sea).
+            BlockPos room = world.getServer().computeOnServer(server -> {
+                BlockPos dry = baritone.acquire.exec.LocateRunner.dryStrongholdRoom(server.overworld(), BlockPos.ZERO);
+                return dry != null ? dry : portalRoom(server.overworld());
+            });
             if (room == null) throw new AssertionError("no stronghold portal room found for seed " + SEED);
             System.out.println("[SpeedrunEndGameTest] portal room at " + room.toShortString());
             // On the ground 40 blocks off the room (spreadplayers with no spread places nobody).

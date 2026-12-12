@@ -30,7 +30,7 @@ import java.util.concurrent.CompletableFuture;
  * room itself), the world seed entered with {@code #seedinput} on a server, or, with neither, for a fortress,
  * exploring straight along the axis the player faces until one comes into view.
  */
-final class LocateRunner extends RunnerBase {
+public final class LocateRunner extends RunnerBase {
 
     private enum State { FIND, GO, CLOSE_IN }
 
@@ -155,6 +155,8 @@ final class LocateRunner extends RunnerBase {
                             .findNearestMapStructure(level, structures, origin, 100, false);
                     if (found == null) return null;
                     if (!stronghold()) return found.getFirst();
+                    BlockPos dry = dryStronghold(level, origin, found.getSecond().value());
+                    if (dry != null) return dry;
                     BlockPos room = portalRoom(level, found.getFirst(), found.getSecond().value());
                     return room != null ? room : found.getFirst();
                 }, server).exceptionally(e -> null);
@@ -170,6 +172,61 @@ final class LocateRunner extends RunnerBase {
             }).exceptionally(e -> null);
         }
         return CompletableFuture.completedFuture(null);
+    }
+
+    /**
+     * The portal room of the stronghold a speedrun goes for from {@code origin}: the nearest not under water. Null if
+     * no stronghold can be read.
+     */
+    public static BlockPos dryStrongholdRoom(ServerLevel level, BlockPos origin) {
+        HolderSet<Structure> structures = StructureCommand.resolveStructures("tag:eye_of_ender_located", level);
+        if (structures == null || structures.size() == 0) return null;
+        return dryStronghold(level, origin, structures.get(0).value());
+    }
+
+    /** How many of the nearest strongholds to try for one that is not under water. */
+    private static final int STRONGHOLDS_TRIED = 6;
+
+    /**
+     * The portal room of the nearest stronghold not under an ocean or a river, of the few nearest {@code origin}; null
+     * if none of them can be read. Under water the way down is closed: Baritone breaks nothing with water on it.
+     */
+    private static BlockPos dryStronghold(ServerLevel level, BlockPos origin, Structure structure) {
+        var sets = level.registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.STRUCTURE_SET);
+        var set = sets.get(net.minecraft.world.level.levelgen.structure.BuiltinStructureSets.STRONGHOLDS);
+        if (set.isEmpty() || !(set.get().value().placement()
+                instanceof net.minecraft.world.level.levelgen.structure.placement.ConcentricRingsStructurePlacement rings)) {
+            return null;
+        }
+        List<net.minecraft.world.level.ChunkPos> starts = level.getChunkSource().getGeneratorState().getRingPositionsFor(rings);
+        if (starts == null) return null;
+        List<net.minecraft.world.level.ChunkPos> nearest = new java.util.ArrayList<>(starts);
+        nearest.sort(Comparator.comparingDouble(c -> {
+            double dx = c.getMiddleBlockX() - origin.getX();
+            double dz = c.getMiddleBlockZ() - origin.getZ();
+            return dx * dx + dz * dz;
+        }));
+        for (int i = 0; i < Math.min(STRONGHOLDS_TRIED, nearest.size()); i++) {
+            net.minecraft.world.level.ChunkPos chunk = nearest.get(i);
+            BlockPos room = portalRoom(level, new BlockPos(chunk.getMiddleBlockX(), 0, chunk.getMiddleBlockZ()), structure);
+            if (room != null && !underWater(level, room)) return room;
+        }
+        return null;
+    }
+
+    /** Whether the ground over {@code room}, or near it, is an ocean or a river, from the biomes alone. */
+    private static boolean underWater(ServerLevel level, BlockPos room) {
+        var source = level.getChunkSource().getGenerator().getBiomeSource();
+        var sampler = level.getChunkSource().randomState().sampler();
+        for (int dx = -16; dx <= 16; dx += 16) {
+            for (int dz = -16; dz <= 16; dz += 16) {
+                var biome = source.getNoiseBiome(net.minecraft.core.QuartPos.fromBlock(room.getX() + dx),
+                        net.minecraft.core.QuartPos.fromBlock(level.getSeaLevel()),
+                        net.minecraft.core.QuartPos.fromBlock(room.getZ() + dz), sampler);
+                if (biome.is(net.minecraft.tags.BiomeTags.IS_OCEAN) || biome.is(net.minecraft.tags.BiomeTags.IS_RIVER)) return true;
+            }
+        }
+        return false;
     }
 
     /**
