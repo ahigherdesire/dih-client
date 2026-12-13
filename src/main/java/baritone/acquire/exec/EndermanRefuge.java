@@ -149,7 +149,7 @@ final class EndermanRefuge {
         idle = 0;
         // Water first: one click, and every enderman about keeps off it. A pit or a pillar takes a second or two of
         // digging or building under its hits, and a hit knocks us off the work.
-        if (!failed.contains(Mode.WATER) && has(Items.WATER_BUCKET) && level.dimension() != Level.NETHER) {
+        if (!failed.contains(Mode.WATER) && has(Items.WATER_BUCKET) && level.dimension() != Level.NETHER && spreads(level, feet)) {
             mode = Mode.WATER;
             at = feet;
             x.logDirect("Losing to the enderman (" + HealthPolicy.hearts(player.getHealth()) + "): water at my feet.");
@@ -240,7 +240,24 @@ final class EndermanRefuge {
             return new Step(null);
         }
         settled = true;
+        // Hit by one standing dry beside the water (it didn't spread there): no refuge, another kind instead.
+        if (player.hurtTime == 9 && ctx.entitiesStream().anyMatch(e -> e instanceof EnderMan m && angry(m)
+                && !m.isInWater() && m.distanceToSqr(player) <= 3 * 3)) {
+            fail("it reaches me in the water");
+            if (!enter(player)) return null;
+            return switch (mode) {
+                case PIT -> pit(player, target, false);
+                case PILLAR -> pillar(player, target);
+                case POOL -> pool(player, false);
+                default -> null;
+            };
+        }
         boolean done = healed(player) && !angryNear(player, CLEAR_DISTANCE) || ++idle > HOLD_TICKS;
+        EnderMan hit = done ? null : inReach(player, target);
+        if (hit != null) {
+            swing(player, hit);
+            return new Step(null);
+        }
         if (!done) {
             ticks = 0;
             // Anywhere in its spread keeps them off; the flow carries a player off the source, and a path won't go
@@ -367,6 +384,23 @@ final class EndermanRefuge {
         // Waiting for it to come, or to heal: looking down (a stare from here would draw more).
         x.look(new Rotation(player.getYRot(), 60), true);
         return new Step(null);
+    }
+
+    /**
+     * Water poured at {@code feet} flows out onto the ground on all four sides, so an enderman next to it is wet; in a
+     * dip it stays in the hole and one on the rim hits from the dry.
+     */
+    private static boolean spreads(Level level, BlockPos feet) {
+        BlockPos below = feet.below();
+        if (!level.getBlockState(feet).isAir() || !level.getBlockState(below).isFaceSturdy(level, below, Direction.UP)) return false;
+        for (Direction d : Direction.Plane.HORIZONTAL) {
+            BlockPos side = feet.relative(d);
+            BlockState state = level.getBlockState(side);
+            if (!state.getCollisionShape(level, side).isEmpty() || !level.getFluidState(side).isEmpty() && !level.getFluidState(side).is(FluidTags.WATER)) return false;
+            BlockPos floor = side.below();
+            if (!level.getBlockState(floor).isFaceSturdy(level, floor, Direction.UP)) return false;
+        }
+        return true;
     }
 
     /** An enderman standing in the pit's two blocks. */
