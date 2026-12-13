@@ -147,7 +147,7 @@ final class EndermanRefuge {
         BlockPos feet = ctx.playerFeet();
         ticks = 0;
         idle = 0;
-        if (!failed.contains(Mode.PIT) && lastPit != null && openPit(level, lastPit)
+        if (!failed.contains(Mode.PIT) && lastPit != null && openPit(level, lastPit) && !occupied(lastPit)
                 && Vec3.atCenterOf(lastPit).distanceTo(player.position()) <= REUSE_DISTANCE) {
             mode = Mode.PIT;
             at = lastPit;
@@ -297,6 +297,18 @@ final class EndermanRefuge {
     private Step pit(LocalPlayer player, EnderMan target, boolean calcFailed) {
         BlockPos feet = ctx.playerFeet();
         Level level = ctx.world();
+        // One of them dropped into it (it walks across the hole after us): no refuge in there, another kind instead.
+        if (occupied(at)) {
+            lastPit = null;
+            fail("an enderman got into the pit");
+            if (!enter(player)) return null;
+            return switch (mode) {
+                case WATER -> water(player, target);
+                case PILLAR -> pillar(player, target);
+                case POOL -> pool(player, calcFailed);
+                default -> null;
+            };
+        }
         boolean inPit = feet.equals(at) && player.onGround();
         if (!inPit) {
             if (++ticks > REACH_TICKS) {
@@ -353,6 +365,13 @@ final class EndermanRefuge {
         // Waiting for it to come, or to heal: looking down (a stare from here would draw more).
         x.look(new Rotation(player.getYRot(), 60), true);
         return new Step(null);
+    }
+
+    /** An enderman standing in the pit's two blocks. */
+    private boolean occupied(BlockPos floorFeet) {
+        var column = new net.minecraft.world.phys.AABB(floorFeet.getX(), floorFeet.getY(), floorFeet.getZ(),
+                floorFeet.getX() + 1, floorFeet.getY() + 2, floorFeet.getZ() + 1).deflate(0.05);
+        return ctx.entitiesStream().anyMatch(e -> e instanceof EnderMan m && m.isAlive() && m.getBoundingBox().intersects(column));
     }
 
     /** The target, or the nearest other angry enderman, if it can be hit from here. */
