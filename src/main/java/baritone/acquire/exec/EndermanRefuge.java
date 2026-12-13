@@ -216,27 +216,46 @@ final class EndermanRefuge {
             use(Items.WATER_BUCKET);
             return new Step(null);
         }
-        ticks = 0;
         settled = true;
-        boolean done = healed(player) && !angryNear(player, 3);
-        if (++idle > HOLD_TICKS) done = true;
+        boolean done = healed(player) && !angryNear(player, CLEAR_DISTANCE) || ++idle > HOLD_TICKS;
         if (!done) {
-            // Stay on the source: the flow carries a player off it.
-            if (!ctx.playerFeet().equals(at)) return new Step(new GoalBlock(at));
+            ticks = 0;
+            // Anywhere in its spread keeps them off; the flow carries a player off the source, and a path won't go
+            // through flowing water, so only a player knocked right out of it walks back.
+            if (!player.isInWater()) return new Step(new baritone.api.pathing.goals.GoalNear(at, 1));
             x.look(new Rotation(player.getYRot(), 80), true);
             return new Step(null);
         }
-        // Healed: take the water back for the next time.
+        // Healed: take the water back for the next time, from wherever the source is in reach.
         if (wait > 0) return new Step(null);
-        if (!ctx.playerFeet().equals(at)) return new Step(new GoalBlock(at));
-        if (has(Items.BUCKET)) {
-            taking = true;
-            use(Items.BUCKET);
-            if (++ticks > 6) leave("healed (" + HealthPolicy.hearts(player.getHealth()) + "), couldn't take the water back");
-            return new Step(null);
+        if (++ticks > REACH_TICKS) {
+            leave("healed (" + HealthPolicy.hearts(player.getHealth()) + "), couldn't get back to the water to take it");
+            return null;
         }
-        leave("healed (" + HealthPolicy.hearts(player.getHealth()) + ")");
-        return null;
+        Vec3 source = Vec3.atCenterOf(at);
+        if (player.getEyePosition().distanceTo(source) > x.reach() - 0.5) {
+            return new Step(new baritone.api.pathing.goals.GoalNear(at, 2));
+        }
+        if (!has(Items.BUCKET)) {
+            leave("healed (" + HealthPolicy.hearts(player.getHealth()) + ")");
+            return null;
+        }
+        taking = true;
+        useAt(Items.BUCKET, baritone.api.utils.RotationUtils.calcRotationFromVec3d(player.getEyePosition(), source, ctx.playerRotations()));
+        return new Step(null);
+    }
+
+    /** Uses {@code item} along {@code rotation} (the server aims a bucket from the rotation in the use packet). */
+    private void useAt(net.minecraft.world.item.Item item, Rotation rotation) {
+        LocalPlayer player = ctx.player();
+        int slot = InventoryOps.toHotbar(ctx, s -> s.is(item));
+        if (slot < 0) return;
+        player.getInventory().setSelectedSlot(slot);
+        x.look(rotation, true);
+        player.setYRot(rotation.getYaw());
+        player.setXRot(rotation.getPitch());
+        ctx.playerController().processRightClick(player, ctx.world(), InteractionHand.MAIN_HAND);
+        wait = USE_WAIT_TICKS;
     }
 
     /** Uses {@code item} straight down at the feet. */
