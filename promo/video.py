@@ -219,7 +219,7 @@ def scene_hook(t):
     img = cover(PIXELS, 1.05 + 0.05 * t / HOOK_BOOM).convert("RGBA")
     img.alpha_composite(Image.new("RGBA", (W, H), BG + (200,)))
     vig(img)
-    caption(img, "minecraft servers when someone joins with", 640, 84)
+    caption(img, "POV: you join a minecraft server with", 640, 88)
     s = pop(t, 0.35, 0.2, 1.4)
     if s:
         lg = LOGO.resize((960, int(960 * LOGO.height / LOGO.width)), Image.LANCZOS)
@@ -230,10 +230,10 @@ def scene_hook(t):
 def scene_boom(t):
     lt = t - HOOK_BOOM
     img = Image.new("RGBA", (W, H), (0, 0, 0, 255))
-    meme_card(img, meme("michael-scott", (0.12, 0, 0.88, 1)), W / 2, 1000, 1000, 1.0 + 0.3 * lt, border=0)
+    meme_card(img, meme("TungTungTung"), W / 2, 1060, 860, 1.0 + 0.3 * lt, border=0)
     img = deep_fry(img, 0.45)
     vig(img, red=True)
-    caption(img, "the server:", 330, 110)
+    caption(img, "the server admin:", 300, 110)
     flash(img, t, HOOK_BOOM, (255, 255, 255), 0.08)
     return img
 
@@ -242,7 +242,7 @@ def scene_normal(t):
     lt = t - NORMAL
     img = CLUTTER.copy()
     caption(img, "normal clients:", 330, 100)
-    meme_card(img, meme("harold", (0.28, 0, 1, 1)), W / 2, 930, 940, 1 + 0.04 * lt)
+    meme_card(img, meme("LirilliLarilla"), W / 2, 930, 640, 1 + 0.04 * lt)
     caption(img, "400 random buttons nobody uses", 1520, 72)
     if t >= NORMAL_AURA:
         s = pop(t, NORMAL_AURA, 0.12, 2.2)
@@ -294,8 +294,6 @@ def scene_drop(t):
 
 
 FEAT_CMD = [".packet delay on", ".macro farm 100", "#goto 1000 64 -420", "#ai on", "#seedmap", ".addons"]
-FEAT_MEME = [("rollsafe", None), ("khaby-lame", (0.48, 0.5, 1, 1)), ("leo", (0, 0.05, 1, 0.75)),
-             ("noidea", None), ("keanu", None), ("saltbae", None)]
 
 
 def scene_feature(t):
@@ -304,8 +302,8 @@ def scene_feature(t):
     name = FEATURES[i][0]
     img = bg_drop(t)
     p = beat_pulse(t, DROP)
-    m = meme(*FEAT_MEME[i])
-    width = 760 if m.width >= m.height else 560
+    m = meme(FEATURES[i][1])
+    width = 820 if m.width >= m.height else 640
     meme_card(img, m, W / 2, 740 - 20 * p, width, pop(t, t0, 0.15, 1.4) * (1 + 0.04 * p),
               rot=3 * math.sin((t - t0) * 9))
     caption(img, name, 1260, 150, path=BEBAS_F, stroke=9, scale=pop(t, t0, 0.12, 1.3), highlight={"#AI": BLUE})
@@ -337,7 +335,8 @@ def scene_sleep(t):
 def scene_admin(t):
     lt = t - ADMIN
     img = Image.new("RGBA", (W, H), (0, 0, 0, 255))
-    meme_card(img, meme("woman-cat", (0, 0.24, 0.5, 1)), W / 2, 1060, 1000, 1 + 0.08 * ease_out(lt / 1.2), border=0)
+    meme_card(img, meme("TungTungTung"), W / 2, 1100, 820, 1 + 0.08 * ease_out(lt / 1.2), border=0)
+    vig(img, red=True)
     caption(img, "server admin:", 360, 100, fill=(255, 85, 85))
     caption(img, "\"HOW IS HE DOING THAT??\"", 500, 72)
     return img
@@ -346,7 +345,7 @@ def scene_admin(t):
 def scene_him(t):
     lt = t - MOAI_BOOM
     img = Image.new("RGBA", (W, H), (0, 0, 0, 255))
-    meme_card(img, meme("woman-cat", (0.52, 0.24, 1, 1)), W / 2, 1060, 1000, 1 + 0.25 * lt, border=0)
+    meme_card(img, meme("UDinMaDinDun"), W / 2, 1080, 880, 1 + 0.25 * lt, border=0)
     img = ImageOps.grayscale(deep_fry(img, 0.5).convert("RGB")).convert("RGBA")
     vig(img)
     caption(img, "him:", 380, 120)
@@ -372,7 +371,7 @@ def scene_cta(t):
     lt = t - CTA
     img = bg_drop(t)
     p = beat_pulse(t, CTA)
-    meme_card(img, meme("stonks"), W / 2, 460, 760, pop(t, CTA, 0.15, 1.5) * (1 + 0.04 * p), rot=-3)
+    meme_card(img, meme("TungTungTung"), W / 2, 470, 400, pop(t, CTA, 0.15, 1.5) * (1 + 0.04 * p), rot=-4)
     lg = LOGO.resize((960, int(960 * LOGO.height / LOGO.width)), Image.LANCZOS)
     paste_c(img, lg, W / 2, 880, pop(t, CTA, 0.15, 1.6))
     caption(img, "FREE • FABRIC • MC 26.2", 1030, 60, fill=(220, 220, 220), stroke=7)
@@ -382,7 +381,8 @@ def scene_cta(t):
         caption(img, "LINK IN BIO", 1420, 140, path=BEBAS_F, fill=GOLD, stroke=10,
                 scale=pop(t, CTA + 1.4, 0.12, 1.5) * (1 + 0.05 * p))
     if lt > 2.2:
-        caption(img, "follow or -10,000 aura", 1650, 64, stroke=8, scale=pop(t, CTA + 2.2, 0.12, 1.3))
+        caption(img, "follow or Tung Tung Tung Sahur visits you tonight", 1660, 62, maxw=900, stroke=8,
+                scale=pop(t, CTA + 2.2, 0.12, 1.3))
     flash(img, t, CTA, (255, 255, 255), 0.15)
     return img
 

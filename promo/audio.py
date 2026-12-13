@@ -1,4 +1,4 @@
-"""Synthesizes every sound in the short (no downloaded clips) and writes out/mix.wav."""
+"""Builds the soundtrack: real meme clips from sfx/ plus a synthesized phonk beat, riser, choir and trombone. Writes out/mix.wav."""
 import os
 import subprocess
 import wave
@@ -47,32 +47,6 @@ def norm(x, peak=0.9):
 
 # ---------- one-shot SFX ----------
 
-def vine_boom():
-    tt = t(1.4)
-    f = 38 + 95 * np.exp(-tt * 9)                 # fast pitch drop
-    ph = 2 * np.pi * np.cumsum(f) / SR
-    body = np.sin(ph) + 0.35 * np.sin(2 * ph) + 0.15 * np.sin(3 * ph)
-    env = np.minimum(tt / 0.004, 1) * np.exp(-tt * 3.2)
-    click = rng.standard_normal(len(tt)) * np.exp(-tt * 60) * 0.5
-    x = np.tanh(2.4 * body * env) + lp(click, 2500)
-    return norm(reverb(x, 1.6, 0.45))
-
-
-def metal_pipe():
-    tt = t(2.6)
-    x = np.zeros_like(tt)
-    partials = [(318, 1.0, 2.2), (877, 0.8, 2.8), (1690, 0.6, 3.6), (2793, 0.45, 4.5),
-                (4170, 0.3, 6), (5830, 0.2, 8), (7700, 0.12, 10)]
-    for hit_t, amp in [(0.0, 1.0), (0.21, 0.45), (0.34, 0.25), (0.42, 0.12)]:
-        tt2 = np.clip(tt - hit_t, 0, None)
-        on = (tt >= hit_t).astype(float)
-        for f, a, d in partials:
-            det = f * (1 + rng.uniform(-0.004, 0.004))
-            x += on * amp * a * np.sin(2 * np.pi * det * tt2 + rng.uniform(0, 6)) * np.exp(-tt2 * d)
-        x += on * amp * rng.standard_normal(len(tt)) * np.exp(-tt2 * 80) * 0.8
-    return norm(reverb(np.tanh(1.6 * x), 1.4, 0.3))
-
-
 def sad_trombone():
     notes = [(293.7, 0.32), (277.2, 0.32), (261.6, 0.32), (246.9, 1.0)]
     out = []
@@ -109,19 +83,6 @@ def heavenly():
     x = bp(x, 300, 3200)
     env = np.minimum(tt / 0.25, 1) * np.minimum((d - tt) / 0.9, 1)
     return norm(reverb(x * env, 2.0, 0.5), 0.6)
-
-
-def ding(f=1318.5):
-    tt = t(0.5)
-    x = np.sin(2 * np.pi * f * tt) + 0.4 * np.sin(2 * np.pi * f * 2.01 * tt)
-    return norm(x * np.exp(-tt * 9), 0.5)
-
-
-def record_scratch():
-    tt = t(0.45)
-    f = 400 + 1600 * np.abs(np.sin(2 * np.pi * 3.2 * tt))
-    x = rng.standard_normal(len(tt)) * 0.5 + np.sin(2 * np.pi * np.cumsum(f) / SR)
-    return norm(bp(x, 300, 4000) * np.exp(-tt * 3), 0.7)
 
 
 # ---------- phonk ----------
@@ -191,6 +152,24 @@ def phonk(bars):
     return norm(x + 0.85 * bass, 0.85)
 
 
+# ---------- real clips ----------
+SFX = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sfx")
+
+
+def clip(name, start=0.0, dur=None, fade=0.04, peak=0.9):
+    """Decode sfx/<name>.mp3 to mono float at SR, cut [start, start+dur], short fades, normalized."""
+    cmd = ["ffmpeg", "-v", "error", "-ss", str(start), "-i", os.path.join(SFX, name + ".mp3")]
+    if dur:
+        cmd += ["-t", str(dur)]
+    raw = subprocess.run(cmd + ["-ac", "1", "-ar", str(SR), "-f", "s16le", "-"], capture_output=True, check=True).stdout
+    x = np.frombuffer(raw, np.int16).astype(float) / 32768
+    n = int(fade * SR)
+    if len(x) > 2 * n:
+        x[:n] *= np.linspace(0, 1, n)
+        x[-n:] *= np.linspace(1, 0, n)
+    return norm(x, peak)
+
+
 # ---------- TTS ----------
 
 def tts(text, voice="en-us+m3", speed=165, pitch=40):
@@ -215,23 +194,25 @@ def main():
         n = min(len(s), len(mix) - a)
         mix[a:a + n] += s[:n] * g
 
-    boom = vine_boom()
+    boom = clip("vine-boom")
+    # hook: vine boom, then Tung Tung Tung Sahur coming for you
     place(boom, HOOK_BOOM, 1.0)
-    place(record_scratch(), NORMAL - 0.05, 0.6)
-    place(tts("normal clients", speed=170, pitch=30), NORMAL + 0.1, 0.65)
-    place(sad_trombone(), NORMAL + 0.35, 0.55)
-    place(metal_pipe(), NORMAL_AURA, 0.9)
+    place(clip("tungtungtungsahurr", 0.0, NORMAL - HOOK_BOOM - 0.1), HOOK_BOOM + 0.12, 0.6)
+    # normal clients: bruh, sad trombone, FAHH on the -1000 aura stamp
+    place(clip("bruh"), NORMAL, 0.8)
+    place(sad_trombone(), NORMAL + 0.4, 0.5)
+    place(clip("fahh", peak=1.0), NORMAL_AURA, 1.0)
     place(whoosh_riser(DROP - MEANWHILE), MEANWHILE, 0.8)
 
-    # phonk drop: runs until the sleep gag
+    # phonk drop: runs until the sleep gag, each feature shouts its brainrot character
     p = phonk(8)
     drop_len = int((SLEEP - DROP) * SR)
     pp = p[:drop_len].copy()
     pp[-int(0.03 * SR):] *= np.linspace(1, 0, int(0.03 * SR))
-    place(pp, DROP, 0.9)
+    place(pp, DROP, 0.75)
     place(boom, DROP, 0.9)
     for i in range(len(FEATURES)):
-        place(ding(1318.5 * 2 ** (i / 12)), FEAT_START + i * FEAT_LEN, 0.5)
+        place(clip(FEAT_SOUND[i][0], FEAT_SOUND[i][1], FEAT_LEN - 0.02), FEAT_START + i * FEAT_LEN, 0.55)
 
     place(tts("bro went to sleep", speed=180, pitch=45), SLEEP + 0.05, 0.75)
     place(heavenly(), PIPE, 0.9)
@@ -242,9 +223,10 @@ def main():
 
     p2 = phonk(4)[: int((END - CTA + 1.0) * SR)]
     p2[-int(0.8 * SR):] *= np.linspace(1, 0, int(0.8 * SR))
-    place(p2, CTA, 0.85)
+    place(p2, CTA, 0.7)
     place(boom, CTA, 0.8)
     place(tts("link in bio", speed=170, pitch=35), CTA + 1.5, 0.7)
+    place(clip("tungtungtungsahurr", 0.0, END - CTA - 2.2 + 0.6, fade=0.4), CTA + 2.2, 0.6)
 
     mix = np.tanh(1.3 * mix) / np.tanh(1.3)
     mix = norm(mix, 0.95)
