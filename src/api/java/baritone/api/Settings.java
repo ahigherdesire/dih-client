@@ -1714,6 +1714,13 @@ public final class Settings {
     public final Setting<Boolean> guardianEnabled = new Setting<>(true);
 
     /**
+     * Fight only when it has to, as a speedrunner does: the mobs a job wants dead, and those that can't be got away
+     * from (endermen, spiders, anything when cornered). The rest are walked past, and run from once close. Off, the
+     * Guardian fights every hostile mob that comes near while health lasts.
+     */
+    public final Setting<Boolean> guardianAvoidFights = new Setting<>(true);
+
+    /**
      * Health, in half-hearts (10 = 5 hearts), at or below which the Guardian stops fighting and retreats instead.
      */
     public final Setting<Integer> guardianFleeHealth = new Setting<>(10);

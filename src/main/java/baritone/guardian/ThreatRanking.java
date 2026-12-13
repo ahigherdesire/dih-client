@@ -153,9 +153,24 @@ public final class ThreatRanking {
      * @param fleeHealth     fight only above this health (half-hearts); at or below it, retreat
      * @param stopForPlayers hand control back when a stranger comes near
      */
-    public record Config(int fleeHealth, boolean stopForPlayers) {
+    /**
+     * @param avoidFights fight only when it has to: a mob the job wants dead ({@code wanted}), one that can't be got
+     *                    away from (an enderman, a spider, any when cornered or in a pit); from the rest walk on, and
+     *                    run once they're close. Off, every hostile mob near is fought while health lasts.
+     */
+    public record Config(int fleeHealth, boolean stopForPlayers, boolean avoidFights, java.util.Set<Integer> wanted) {
         public static final Config DEFAULT = new Config(10, true);
+
+        public Config(int fleeHealth, boolean stopForPlayers) {
+            this(fleeHealth, stopForPlayers, false, java.util.Set.of());
+        }
     }
+
+    /** Faster than a running player: no getting away, so fought. */
+    static final java.util.Set<String> OUTRUNS = java.util.Set.of("minecraft:spider", "minecraft:cave_spider",
+            "minecraft:wolf", "minecraft:vex", "minecraft:phantom");
+    /** With fights avoided, a mob this near gets run from; further off, the job goes on. */
+    static final double RUN_DISTANCE = 4;
 
     /** One threat. {@code mobId} is the entity id for mob threats, else -1. */
     public record Threat(Kind kind, int mobId, String what, double distance) {
@@ -252,7 +267,9 @@ public final class ThreatRanking {
                 // Nowhere to back off to in a pit; a hit knocks it back and resets the fuse.
                 if (inPit(creeper, s)) yield Response.FIGHT;
                 if (s.sheltered()) yield Response.SHELTER;
-                // A hit knocks it back and resets the fuse; once it hisses, get out of range.
+                // A hit knocks it back and resets the fuse; once it hisses, get out of range. Avoiding fights: never
+                // a hit, just away from it (it can't be hit without being let near).
+                if (c.avoidFights() && creeper != null && !c.wanted().contains(creeper.id())) yield Response.BACK_OFF;
                 yield creeper != null && !creeper.swelling() && healthy ? Response.FIGHT : Response.BACK_OFF;
             }
             case HOSTILE -> {
@@ -263,6 +280,13 @@ public final class ThreatRanking {
                 boolean healing = s.health() < RECOVERED_HEALTH && (s.canEat() || s.canRegen());
                 if (s.sheltered() && (healing || !s.daylight())) yield Response.SHELTER;
                 boolean outnumbered = crowd >= CROWD && s.health() <= c.fleeHealth() + CROWD_HEALTH_MARGIN;
+                // Only the fights that have to be: a fight costs time and may cost the run. Ranged mobs keep their
+                // own handling below (running only gives them shots).
+                if (c.avoidFights() && attacker != null && !c.wanted().contains(attacker.id()) && !attacker.ranged()
+                        && !s.boxedIn() && !TELEPORTS.contains(attacker.type()) && !OUTRUNS.contains(attacker.type())
+                        && !FIRES_ON_SIGHT.contains(attacker.type())) {
+                    yield t.distance() > RUN_DISTANCE ? null : Response.RETREAT;
+                }
                 if (healthy && !outnumbered) {
                     // Blazes are fought by a kill step (with its eating and looting) or left to fly: the Guardian
                     // only shields from them, takes cover and backs off.

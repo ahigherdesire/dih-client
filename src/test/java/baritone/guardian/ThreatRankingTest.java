@@ -532,4 +532,52 @@ final class ThreatRankingTest {
         s.stranger = 13;
         assertNull(ThreatRanking.decide(s.build(), CONFIG));
     }
+
+    private static final Config AVOID = new Config(10, true, true, java.util.Set.of());
+
+    @Test
+    void avoidingFightsRunsFromAZombieInsteadOfFightingIt() {
+        S s = new S();
+        s.mobs.add(zombie(1, 3));
+        assertEquals(Response.FIGHT, ThreatRanking.decide(s.build(), CONFIG).response());
+        assertEquals(Response.RETREAT, ThreatRanking.decide(s.build(), AVOID).response());
+    }
+
+    @Test
+    void avoidingFightsIgnoresAZombieThatIsStillFarOff() {
+        S s = new S();
+        s.mobs.add(zombie(1, 7));
+        ThreatRanking.Decision d = ThreatRanking.decide(s.build(), AVOID);
+        assertTrue(d == null || d.response() != Response.FIGHT);
+    }
+
+    @Test
+    void theHuntedMobIsStillFought() {
+        S s = new S();
+        s.mobs.add(zombie(1, 3));
+        assertEquals(Response.FIGHT, ThreatRanking.decide(s.build(), new Config(10, true, true, java.util.Set.of(1))).response());
+    }
+
+    @Test
+    void boxedInMeansFightingAnyway() {
+        S s = new S();
+        s.boxedIn = true;
+        s.mobs.add(zombie(1, 2));
+        assertEquals(Response.FIGHT, ThreatRanking.decide(s.build(), AVOID).response());
+    }
+
+    @Test
+    void aSpiderCannotBeOutrunSoItIsFought() {
+        S s = new S();
+        s.mobs.add(new Mob(1, "minecraft:spider", 3, 3, true, false, false, false));
+        assertEquals(Response.FIGHT, ThreatRanking.decide(s.build(), AVOID).response());
+    }
+
+    @Test
+    void avoidingFightsBacksOffFromACreeperInsteadOfHittingIt() {
+        S s = new S();
+        s.mobs.add(creeper(1, 3, false));
+        assertEquals(Response.FIGHT, ThreatRanking.decide(s.build(), CONFIG).response());
+        assertEquals(Response.BACK_OFF, ThreatRanking.decide(s.build(), AVOID).response());
+    }
 }

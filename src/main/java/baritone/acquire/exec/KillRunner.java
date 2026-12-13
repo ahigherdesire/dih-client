@@ -109,6 +109,7 @@ final class KillRunner extends RunnerBase {
         for (int guard = 0; guard < 4; guard++) {
             switch (state) {
                 case SEEK -> {
+                    baritone.guardian.HuntTargets.clear();
                     // The boat from the last trap: broken and picked up before the next.
                     EndermanBoatTrap.Step recovering = trap.recover();
                     if (recovering != null) return recovering.goal() == null ? Result.pause() : follow(recovering.goal());
@@ -129,6 +130,8 @@ final class KillRunner extends RunnerBase {
                     ticks = 0;
                     roamGoal = null;
                     trap.reset();
+                    // The Guardian fights this one for us, and only runs from the rest.
+                    baritone.guardian.HuntTargets.want(target.getId());
                     state = State.FIGHT;
                 }
                 case FIGHT -> {
@@ -182,22 +185,36 @@ final class KillRunner extends RunnerBase {
     @Override
     public void cancel() {
         combat.release();
+        baritone.guardian.HuntTargets.clear();
     }
 
     /**
-     * Before going for a spawned mob (blazes at their spawner), waits while hurt and healing, up to
-     * {@link #REST_TICKS}; the acquire's eating runs meanwhile, and the Guardian if one comes over. Never with one in
-     * sight: a rest under its fire only takes the shots.
+     * Before going for the next one of a dangerous mob (blazes at their spawner, endermen one after another), waits
+     * while hurt and healing, up to {@link #REST_TICKS}; the acquire's eating runs meanwhile (a meal whenever food is
+     * below what regeneration needs), and the Guardian if one comes over. Never with one after us: for a blaze, one
+     * with us in sight (a rest under its fire only takes the shots); for endermen, an angry one near (the rest are
+     * harmless until looked at, so the rest is spent looking at the ground).
      */
     private boolean rest() {
         LocalPlayer player = ctx.player();
-        if (!SPAWNED.contains(step.entity()) || seen(player) || !HealthPolicy.restBeforeFight(player.getHealth(),
-                player.getFoodData().getFoodLevel(), FoodChoice.choose(Foods.held(player), player.getFoodData().getFoodLevel(),
-                        false, Set.of()) != null)) {
+        boolean enderman = ROAMING.contains(step.entity());
+        if (!(SPAWNED.contains(step.entity()) || enderman) || (enderman ? angryEndermanNear(player) : seen(player))
+                || !HealthPolicy.restBeforeFight(player.getHealth(), player.getFoodData().getFoodLevel(),
+                FoodChoice.choose(Foods.held(player), player.getFoodData().getFoodLevel(), false, Set.of()) != null)) {
+            if (rested > 0 && enderman) x.logDirect("Rested to " + HealthPolicy.hearts(player.getHealth()) + "; on with the hunt.");
             rested = 0;
             return false;
         }
+        if (rested == 0) x.logDirect("Resting between fights (" + HealthPolicy.hearts(player.getHealth()) + ").");
+        if (enderman) x.look(new baritone.api.utils.Rotation(player.getYRot(), 80), true);
         return ++rested <= REST_TICKS;
+    }
+
+    /** An angry enderman within {@link #SEEN_DISTANCE}, not one sitting trapped in a boat. */
+    private boolean angryEndermanNear(LocalPlayer player) {
+        return ctx.entitiesStream().anyMatch(e -> e instanceof net.minecraft.world.entity.monster.EnderMan m && m.isAlive()
+                && m.isCreepy() && !(m.getVehicle() instanceof net.minecraft.world.entity.vehicle.boat.AbstractBoat)
+                && e.distanceToSqr(player) <= SEEN_DISTANCE * SEEN_DISTANCE);
     }
 
     /** Whether a live mob of the step's type within {@link #SEEN_DISTANCE} has the player in its sight. */
