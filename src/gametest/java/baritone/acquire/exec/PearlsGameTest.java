@@ -150,7 +150,9 @@ public final class PearlsGameTest implements FabricClientGameTest {
             commands.addAll(GEAR);
             // A pickaxe by pearl time, as in any real run (it digs the pit an enderman can't reach into).
             commands.add("/give @p minecraft:iron_pickaxe");
-            if (boat) commands.add("/give @p minecraft:oak_boat");
+            // The water run carries a boat as well: none to craft on the bare pad, and a walk off for wood leaves
+            // the endermen behind.
+            if (boat || water) commands.add("/give @p minecraft:oak_boat");
             if (water) commands.add("/give @p minecraft:water_bucket");
             // 40 of them 9 blocks apart, none within 9 of the start: still more than a warped forest holds, but each
             // apart enough to be fought on its own.
