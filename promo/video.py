@@ -18,6 +18,7 @@ BLACK_F = "/usr/share/fonts/opentype/montserrat/Montserrat-Black.otf"
 BEBAS_F = "/usr/share/fonts/opentype/bebas-neue/BebasNeue-Bold.otf"
 BLUE = (61, 111, 255)
 CYAN = (90, 200, 255)
+RED = (235, 33, 46)  # only for the -1000 AURA stamp
 NAVY = (8, 18, 60)
 GOLD = (255, 204, 0)
 BG = (11, 12, 16)
@@ -280,8 +281,8 @@ def scene_normal(t):
         s = pop(t, NORMAL_AURA, 0.12, 2.2)
         st = Image.new("RGBA", (900, 260), (0, 0, 0, 0))
         d = ImageDraw.Draw(st)
-        d.rounded_rectangle((10, 10, 890, 250), 30, outline=CYAN, width=18)
-        d.text((450, 135), "-1000 AURA", font=font(BEBAS_F, 165), fill=CYAN, anchor="mm")
+        d.rounded_rectangle((10, 10, 890, 250), 30, outline=RED, width=18)
+        d.text((450, 135), "-1000 AURA", font=font(BEBAS_F, 165), fill=RED, anchor="mm")
         paste_c(img, st, W / 2, 1180, s, rot=-12)
     return img
 
