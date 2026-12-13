@@ -60,6 +60,8 @@ final class EndermanRefuge {
     private static final int POOL_MARGIN = 2;
     /** A bucket's answer comes back a few ticks later. */
     private static final int USE_WAIT_TICKS = 10;
+    /** Water flows one block in five ticks; a second for the spread round the source and the knockback to settle. */
+    private static final int WATER_SPREAD_TICKS = 20;
     /** A pillar this high puts the feet above an enderman's head (2.9 tall), so its sideways reach misses. */
     static final int PILLAR_HEIGHT = 3;
 
@@ -71,6 +73,8 @@ final class EndermanRefuge {
     private int ticks;
     private int idle;
     private int wait;
+    /** Ticks since the water was poured. */
+    private int inWaterTicks;
     /** The water is being scooped back up. */
     private boolean taking;
     /** The last pit dug, gone back to while it is near and open. */
@@ -239,9 +243,12 @@ final class EndermanRefuge {
             use(Items.WATER_BUCKET);
             return new Step(null);
         }
+        if (!settled) inWaterTicks = 0;
         settled = true;
-        // Hit by one standing dry beside the water (it didn't spread there): no refuge, another kind instead.
-        if (player.hurtTime == 9 && ctx.entitiesStream().anyMatch(e -> e instanceof EnderMan m && angry(m)
+        inWaterTicks++;
+        // Hit by one standing dry beside the water (it didn't spread there): no refuge, another kind instead. Not the
+        // hits of the first second: the water takes that long to flow out round us.
+        if (inWaterTicks > WATER_SPREAD_TICKS && player.hurtTime == 9 && ctx.entitiesStream().anyMatch(e -> e instanceof EnderMan m && angry(m)
                 && !m.isInWater() && m.distanceToSqr(player) <= 3 * 3)) {
             fail("it reaches me in the water");
             if (!enter(player)) return null;
