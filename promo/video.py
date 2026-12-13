@@ -16,7 +16,6 @@ TEX = os.path.join(ROOT, "src/main/resources/assets/dihclient/textures/gui/title
 
 BLACK_F = "/usr/share/fonts/opentype/montserrat/Montserrat-Black.otf"
 BEBAS_F = "/usr/share/fonts/opentype/bebas-neue/BebasNeue-Bold.otf"
-EMOJI_F = "/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf"
 BLUE = (61, 111, 255)
 RED = (235, 33, 46)
 GOLD = (255, 204, 0)
@@ -32,27 +31,11 @@ def font(path, size):
     return _font_cache[k]
 
 
-_emoji_cache = {}
-
-
-def emoji(ch, size):
-    k = (ch, size)
-    if k not in _emoji_cache:
-        f = ImageFont.truetype(EMOJI_F, 109)
-        im = Image.new("RGBA", (160, 160), (0, 0, 0, 0))
-        ImageDraw.Draw(im).text((80, 80), ch, font=f, embedded_color=True, anchor="mm")
-        im = im.crop(im.getbbox())
-        s = size / max(im.size)
-        _emoji_cache[k] = im.resize((max(1, int(im.width * s)), max(1, int(im.height * s))), Image.LANCZOS)
-    return _emoji_cache[k]
-
-
 # ---------- assets ----------
 LOGO = Image.open(os.path.join(TEX, "loading_logo.png")).convert("RGBA")
 ICON = Image.open(os.path.join(ROOT, "src/main/resources/assets/dihclient/icon.png")).convert("RGBA").resize((420, 420), Image.LANCZOS)
-PANO = [Image.open(os.path.join(TEX, f"background/panorama_{i}.png")).convert("RGB").resize((1400, 1400)) for i in range(4)]
 OG = Image.open(os.path.join(ROOT, "website/assets/og.png")).convert("RGB")
-PIXELS = OG.crop((660, 0, 1200, 630)).resize((1700, 1984), Image.NEAREST)
+PIXELS = OG.crop((660, 0, 1040, 470)).resize((1700, 1984), Image.NEAREST)
 
 
 def cover(im, zoom=1.0, rot=0.0, cx=0.5, cy=0.5):
@@ -182,6 +165,32 @@ def chat_line(img, text, y, t, t0):
     d.text((x0 + 24, y), shown + ("_" if int(t * 4) % 2 == 0 else ""), font=f, fill=(255, 255, 255))
 
 
+# ---------- memes ----------
+MEMES = os.path.join(HERE, "memes")
+_meme_cache = {}
+
+
+def meme(name, crop=None):
+    """Load a meme from promo/memes, optionally cropped by fractions (l, t, r, b)."""
+    k = (name, crop)
+    if k not in _meme_cache:
+        f = [x for x in os.listdir(MEMES) if x.rsplit(".", 1)[0] == name][0]
+        im = Image.open(os.path.join(MEMES, f)).convert("RGBA")
+        if crop:
+            l, t_, r, b_ = crop
+            im = im.crop((int(l * im.width), int(t_ * im.height), int(r * im.width), int(b_ * im.height)))
+        _meme_cache[k] = im
+    return _meme_cache[k]
+
+
+def meme_card(img, m, cx, cy, width, scale=1.0, rot=0.0, border=8):
+    w = int(width * scale)
+    h = int(m.height * w / m.width)
+    card = Image.new("RGBA", (w + 2 * border, h + 2 * border), (0, 0, 0, 255))
+    card.paste(m.resize((w, h), Image.LANCZOS), (border, border))
+    paste_c(img, card, cx, cy, 1.0, rot)
+
+
 # ---------- fake "normal client" clutter ----------
 
 def make_clutter():
@@ -200,7 +209,8 @@ def make_clutter():
     return im
 
 
-CLUTTER = make_clutter()
+CLUTTER = ImageEnhance.Color(make_clutter().convert("RGB")).enhance(0.3).convert("RGBA")
+CLUTTER.alpha_composite(Image.new("RGBA", (W, H), (0, 0, 0, 120)))
 
 
 # ---------- scenes ----------
@@ -219,12 +229,11 @@ def scene_hook(t):
 
 def scene_boom(t):
     lt = t - HOOK_BOOM
-    img = Image.new("RGBA", (W, H), (25, 0, 0, 255))
-    face = emoji("😨", 900)
-    paste_c(img, face, W / 2, H / 2 + 60, 1.0 + 0.35 * lt)
-    img = deep_fry(img, 0.55)
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 255))
+    meme_card(img, meme("michael-scott", (0.12, 0, 0.88, 1)), W / 2, 1000, 1000, 1.0 + 0.3 * lt, border=0)
+    img = deep_fry(img, 0.45)
     vig(img, red=True)
-    caption(img, "the server:", 300, 96)
+    caption(img, "the server:", 330, 110)
     flash(img, t, HOOK_BOOM, (255, 255, 255), 0.08)
     return img
 
@@ -232,11 +241,9 @@ def scene_boom(t):
 def scene_normal(t):
     lt = t - NORMAL
     img = CLUTTER.copy()
-    img = ImageEnhance.Color(img.convert("RGB")).enhance(0.3).convert("RGBA")
-    img.alpha_composite(Image.new("RGBA", (W, H), (0, 0, 0, 90)))
-    caption(img, "normal clients:", 330, 100, highlight=None)
-    caption(img, "400 random buttons nobody uses", 1500, 72)
-    paste_c(img, emoji("😐", 380), W / 2, 900, 1 + 0.03 * math.sin(lt * 8))
+    caption(img, "normal clients:", 330, 100)
+    meme_card(img, meme("harold", (0.28, 0, 1, 1)), W / 2, 930, 940, 1 + 0.04 * lt)
+    caption(img, "400 random buttons nobody uses", 1520, 72)
     if t >= NORMAL_AURA:
         s = pop(t, NORMAL_AURA, 0.12, 2.2)
         st = Image.new("RGBA", (900, 260), (0, 0, 0, 0))
@@ -255,11 +262,16 @@ def scene_meanwhile(t):
     return img
 
 
-def bg_drop(t, hue_shift=0):
-    i = int((t - DROP) / (BEAT * 2)) % 4
+TINTS = [(10, 20, 70, 150), (90, 0, 10, 140), (0, 50, 60, 150), (40, 0, 80, 150)]
+
+
+def bg_drop(t):
+    """DIH's own pixel-block look (from the site's og image), pulsing on the beat."""
+    i = int((t - DROP) / (BEAT * 2)) % len(TINTS)
     z = 1.05 + 0.08 * beat_pulse(t, DROP)
-    img = cover(PANO[i], z, rot=(t - DROP) * 6).convert("RGBA")
-    img.alpha_composite(Image.new("RGBA", (W, H), (10, 20, 60, 110)))
+    img = cover(PIXELS, z, cx=0.5 + 0.3 * math.sin((t - DROP) * 0.7), cy=0.5).convert("RGBA")
+    img.alpha_composite(Image.new("RGBA", (W, H), TINTS[i]))
+    vig(img)
     return img
 
 
@@ -267,8 +279,7 @@ def aura_counter(img, n, t, t_hit):
     s = 1 + 0.35 * math.exp(-max(0, t - t_hit) * 10) if t >= t_hit else 1
     d = ImageDraw.Draw(img)
     f = font(BEBAS_F, int(86 * s))
-    txt = f"AURA: +{n:,}"
-    d.text((W / 2, 230), txt, font=f, fill=GOLD, anchor="mm", stroke_width=8, stroke_fill=(0, 0, 0))
+    d.text((W / 2, 230), f"AURA: +{n:,}", font=f, fill=GOLD, anchor="mm", stroke_width=8, stroke_fill=(0, 0, 0))
 
 
 def scene_drop(t):
@@ -283,23 +294,24 @@ def scene_drop(t):
 
 
 FEAT_CMD = [".packet delay on", ".macro farm 100", "#goto 1000 64 -420", "#ai on", "#seedmap", ".addons"]
+FEAT_MEME = [("rollsafe", None), ("khaby-lame", (0.48, 0.5, 1, 1)), ("leo", (0, 0.05, 1, 0.75)),
+             ("noidea", None), ("keanu", None), ("saltbae", None)]
 
 
 def scene_feature(t):
     i = min(int((t - FEAT_START) / FEAT_LEN), len(FEATURES) - 1)
     t0 = FEAT_START + i * FEAT_LEN
-    name, emo = FEATURES[i]
+    name = FEATURES[i][0]
     img = bg_drop(t)
-    if i % 2:
-        img.alpha_composite(Image.new("RGBA", (W, H), (120, 0, 10, 70)))
     p = beat_pulse(t, DROP)
-    paste_c(img, emoji(emo, 420), W / 2, 760 - 30 * p, pop(t, t0, 0.15, 1.5) * (1 + 0.05 * p),
-            rot=8 * math.sin((t - t0) * 9))
-    caption(img, name, 1170, 150, path=BEBAS_F, stroke=9, scale=pop(t, t0, 0.12, 1.3),
-            highlight={"#AI": BLUE})
-    chat_line(img, FEAT_CMD[i], 1400, t, t0 + 0.12)
+    m = meme(*FEAT_MEME[i])
+    width = 760 if m.width >= m.height else 560
+    meme_card(img, m, W / 2, 740 - 20 * p, width, pop(t, t0, 0.15, 1.4) * (1 + 0.04 * p),
+              rot=3 * math.sin((t - t0) * 9))
+    caption(img, name, 1260, 150, path=BEBAS_F, stroke=9, scale=pop(t, t0, 0.12, 1.3), highlight={"#AI": BLUE})
+    chat_line(img, FEAT_CMD[i], 1470, t, t0 + 0.12)
     aura_counter(img, 1000 * (i + 1), t, t0)
-    flash(img, t, t0, (255, 255, 255) if i % 2 == 0 else (61, 111, 255), 0.08)
+    flash(img, t, t0, (255, 255, 255) if i % 2 == 0 else BLUE, 0.08)
     return img
 
 
@@ -307,42 +319,37 @@ def scene_sleep(t):
     lt = t - SLEEP
     if t < PIPE:
         img = Image.new("RGBA", (W, H), (8, 8, 20, 255))
-        caption(img, "bro turned on #ai and went to sleep", 520, 82, highlight={"#AI": BLUE})
-        paste_c(img, emoji("😴", 460), W / 2, 1050 + 12 * math.sin(lt * 3))
+        caption(img, "bro turned on #ai and went to sleep", 640, 86, highlight={"#AI": BLUE})
+        chat_line(img, "#ai on", 960, t, SLEEP + 0.2)
         for k in range(3):
             a = (lt * 1.2 + k / 3) % 1
-            caption(img, "z", 900 - a * 300, 60 + 40 * a, fill=(200, 200, 255), stroke=6)
+            caption(img, "z", 1300 - a * 300, 70 + 50 * a, fill=(200, 200, 255), stroke=6)
         return img
     lt = t - PIPE
-    img = cover(PANO[2], 1.2 + 0.1 * lt).convert("RGBA")
-    caption(img, "#ai at 3AM:", 330, 110, highlight={"#AI": BLUE})
-    paste_c(img, emoji("🤖", 520), W / 2 - 60, 980, 1 + 0.03 * math.sin(lt * 20))
-    paste_c(img, emoji("⛏", 300), W / 2 + 230, 900, rot=40 * math.sin(lt * 14))
-    caption(img, "still grinding", 1450, 80)
-    img = deep_fry(img, 0.7)
-    flash(img, t, PIPE, (255, 255, 255), 0.1)
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 255))
+    meme_card(img, meme("dafoe_looking_up"), W / 2, 1060, 1040, 1 + 0.12 * lt, border=0)
+    vig(img)
+    caption(img, "him waking up to what #ai farmed overnight:", 330, 80, highlight={"#AI": BLUE})
+    flash(img, t, PIPE, (255, 255, 255), 0.2)
     return img
 
 
 def scene_admin(t):
     lt = t - ADMIN
-    img = cover(PIXELS, 1.1).convert("RGBA")
-    img.alpha_composite(Image.new("RGBA", (W, H), (0, 0, 0, 170)))
-    caption(img, "server admin:", 420, 90, fill=(255, 85, 85))
-    caption(img, "\"how is he doing that??\"", 560, 80)
-    paste_c(img, emoji("🤨", 520), W / 2, 1100, 1 + 0.12 * ease_out(lt / 1.2))
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 255))
+    meme_card(img, meme("woman-cat", (0, 0.24, 0.5, 1)), W / 2, 1060, 1000, 1 + 0.08 * ease_out(lt / 1.2), border=0)
+    caption(img, "server admin:", 360, 100, fill=(255, 85, 85))
+    caption(img, "\"HOW IS HE DOING THAT??\"", 500, 72)
     return img
 
 
-def scene_moai(t):
+def scene_him(t):
     lt = t - MOAI_BOOM
     img = Image.new("RGBA", (W, H), (0, 0, 0, 255))
-    paste_c(img, emoji("🗿", 820), W / 2, 980, 1 + 0.25 * lt)
-    img = ImageOps.grayscale(deep_fry(img, 0.6).convert("RGB")).convert("RGBA")
+    meme_card(img, meme("woman-cat", (0.52, 0.24, 1, 1)), W / 2, 1060, 1000, 1 + 0.25 * lt, border=0)
+    img = ImageOps.grayscale(deep_fry(img, 0.5).convert("RGB")).convert("RGBA")
     vig(img)
-    caption(img, "him:", 300, 110)
-    paste_c(img, emoji("🤫", 220), W / 2 - 140, 1600, pop(t, MOAI_BOOM + 0.25, 0.12, 1.5))
-    paste_c(img, emoji("🧏", 220), W / 2 + 140, 1600, pop(t, MOAI_BOOM + 0.4, 0.12, 1.5))
+    caption(img, "him:", 380, 120)
     flash(img, t, MOAI_BOOM, (255, 255, 255), 0.08)
     return img
 
@@ -350,15 +357,14 @@ def scene_moai(t):
 def scene_67(t):
     lt = t - SIXSEVEN
     img = Image.new("RGBA", (W, H), (255, 230, 0, 255))
-    caption(img, "rate DIH CLIENT out of 10:", 420, 92, maxw=700, highlight={"DIH": BLUE, "CLIENT": BLUE})
+    caption(img, "rate DIH CLIENT", 380, 100, highlight={"DIH": BLUE, "CLIENT": BLUE})
+    caption(img, "out of 10:", 500, 100)
     if lt > 0.75:
-        k = lt - 0.75
-        bob = math.sin(k * 16)
+        bob = math.sin((lt - 0.75) * 16)
         d = ImageDraw.Draw(img)
-        f = font(BEBAS_F, int(520 * pop(t, SIXSEVEN + 0.75, 0.12, 1.4)))
-        d.text((W / 2 - 170, 1000 - 70 * bob), "6", font=f, fill=RED, anchor="mm", stroke_width=14, stroke_fill=(0, 0, 0))
-        d.text((W / 2 + 170, 1000 + 70 * bob), "7", font=f, fill=RED, anchor="mm", stroke_width=14, stroke_fill=(0, 0, 0))
-        paste_c(img, emoji("🤷", 300), W / 2, 1500, rot=15 * bob)
+        f = font(BEBAS_F, int(620 * pop(t, SIXSEVEN + 0.75, 0.12, 1.4)))
+        d.text((W / 2 - 190, 1150 - 90 * bob), "6", font=f, fill=RED, anchor="mm", stroke_width=16, stroke_fill=(0, 0, 0))
+        d.text((W / 2 + 190, 1150 + 90 * bob), "7", font=f, fill=RED, anchor="mm", stroke_width=16, stroke_fill=(0, 0, 0))
     return img
 
 
@@ -366,18 +372,17 @@ def scene_cta(t):
     lt = t - CTA
     img = bg_drop(t)
     p = beat_pulse(t, CTA)
-    paste_c(img, ICON, W / 2, 560, 0.8 * pop(t, CTA, 0.15, 1.6) * (1 + 0.05 * p))
+    meme_card(img, meme("stonks"), W / 2, 460, 760, pop(t, CTA, 0.15, 1.5) * (1 + 0.04 * p), rot=-3)
     lg = LOGO.resize((960, int(960 * LOGO.height / LOGO.width)), Image.LANCZOS)
     paste_c(img, lg, W / 2, 880, pop(t, CTA, 0.15, 1.6))
     caption(img, "FREE • FABRIC • MC 26.2", 1030, 60, fill=(220, 220, 220), stroke=7)
     if lt > 0.5:
         caption(img, "github.com/ahigherdesire/dih-client", 1230, 50, stroke=7, scale=pop(t, CTA + 0.5, 0.12, 1.3))
     if lt > 1.4:
-        caption(img, "LINK IN BIO", 1400, 130, path=BEBAS_F, fill=GOLD, stroke=10,
+        caption(img, "LINK IN BIO", 1420, 140, path=BEBAS_F, fill=GOLD, stroke=10,
                 scale=pop(t, CTA + 1.4, 0.12, 1.5) * (1 + 0.05 * p))
     if lt > 2.2:
-        caption(img, "follow or -10,000 aura", 1610, 64, fill=(255, 255, 255), stroke=8, scale=pop(t, CTA + 2.2, 0.12, 1.3))
-        paste_c(img, emoji("🗿", 150), W / 2, 1760)
+        caption(img, "follow or -10,000 aura", 1650, 64, stroke=8, scale=pop(t, CTA + 2.2, 0.12, 1.3))
     flash(img, t, CTA, (255, 255, 255), 0.15)
     return img
 
@@ -385,9 +390,9 @@ def scene_cta(t):
 SCENES = [
     (HOOK, scene_hook), (HOOK_BOOM, scene_boom), (NORMAL, scene_normal), (MEANWHILE, scene_meanwhile),
     (DROP, scene_drop), (FEAT_START, scene_feature), (SLEEP, scene_sleep), (ADMIN, scene_admin),
-    (MOAI_BOOM, scene_moai), (SIXSEVEN, scene_67), (CTA, scene_cta),
+    (MOAI_BOOM, scene_him), (SIXSEVEN, scene_67), (CTA, scene_cta),
 ]
-SHAKES = [(HOOK_BOOM, 45), (NORMAL_AURA, 25), (DROP, 40), (PIPE, 55), (MOAI_BOOM, 45), (SIXSEVEN + 0.75, 25), (CTA, 30)] + \
+SHAKES = [(HOOK_BOOM, 45), (NORMAL_AURA, 40), (DROP, 40), (MOAI_BOOM, 45), (SIXSEVEN + 0.75, 25), (CTA, 30)] + \
          [(FEAT_START + i * FEAT_LEN, 18) for i in range(len(FEATURES))]
 
 

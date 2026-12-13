@@ -97,16 +97,24 @@ def whoosh_riser(d):
     return norm((y + sweep) * (tt / d) ** 2, 0.7)
 
 
+def heavenly():
+    """Choir-ish 'aaah' swell for the Dafoe looking-up shot."""
+    d = 2.4
+    tt = t(d)
+    x = np.zeros_like(tt)
+    for f in (261.6, 329.6, 392.0, 523.3, 659.3):
+        for det in (-0.006, 0, 0.006):
+            ph = 2 * np.pi * np.cumsum(f * (1 + det) * (1 + 0.004 * np.sin(2 * np.pi * 5.5 * tt))) / SR
+            x += sum(np.sin(k * ph) / k ** 1.5 for k in range(1, 8))
+    x = bp(x, 300, 3200)
+    env = np.minimum(tt / 0.25, 1) * np.minimum((d - tt) / 0.9, 1)
+    return norm(reverb(x * env, 2.0, 0.5), 0.6)
+
+
 def ding(f=1318.5):
     tt = t(0.5)
     x = np.sin(2 * np.pi * f * tt) + 0.4 * np.sin(2 * np.pi * f * 2.01 * tt)
     return norm(x * np.exp(-tt * 9), 0.5)
-
-
-def stamp_hit():
-    tt = t(0.35)
-    x = rng.standard_normal(len(tt)) * np.exp(-tt * 30) + np.sin(2 * np.pi * 70 * tt) * np.exp(-tt * 12)
-    return norm(lp(x, 3000), 0.8)
 
 
 def record_scratch():
@@ -212,7 +220,7 @@ def main():
     place(record_scratch(), NORMAL - 0.05, 0.6)
     place(tts("normal clients", speed=170, pitch=30), NORMAL + 0.1, 0.65)
     place(sad_trombone(), NORMAL + 0.35, 0.55)
-    place(stamp_hit(), NORMAL_AURA, 0.9)
+    place(metal_pipe(), NORMAL_AURA, 0.9)
     place(whoosh_riser(DROP - MEANWHILE), MEANWHILE, 0.8)
 
     # phonk drop: runs until the sleep gag
@@ -226,7 +234,7 @@ def main():
         place(ding(1318.5 * 2 ** (i / 12)), FEAT_START + i * FEAT_LEN, 0.5)
 
     place(tts("bro went to sleep", speed=180, pitch=45), SLEEP + 0.05, 0.75)
-    place(metal_pipe(), PIPE, 1.0)
+    place(heavenly(), PIPE, 0.9)
     place(tts("how is he doing that", speed=175, pitch=60, voice="en-us+f3"), ADMIN + 0.1, 0.7)
     place(boom, MOAI_BOOM, 1.0)
     place(tts("rate it out of ten", speed=200, pitch=40), SIXSEVEN + 0.0, 0.7)
