@@ -20,6 +20,7 @@ import net.minecraft.world.phys.Vec3;
 
 /**
  * The speedrunner's way out of an enderman fight that is being lost: get where it can't hit back, heal, then go on.
+ * The pit first (the fight goes on from it, and wins), water when no pit can be dug here, a pool last.
  * <ul>
  *   <li><b>Water</b>, poured from a bucket at the feet: an enderman never walks into water and teleports away when it
  *   is wet, so standing in the spread of a source keeps them all off. Scooped back up once healed.</li>
@@ -137,12 +138,6 @@ final class EndermanRefuge {
         BlockPos feet = ctx.playerFeet();
         ticks = 0;
         idle = 0;
-        if (!failed.contains(Mode.WATER) && has(Items.WATER_BUCKET) && level.dimension() != Level.NETHER) {
-            mode = Mode.WATER;
-            at = feet;
-            x.logDirect("Losing to the enderman (" + HealthPolicy.hearts(player.getHealth()) + "): water at my feet.");
-            return true;
-        }
         if (!failed.contains(Mode.PIT) && lastPit != null && openPit(level, lastPit)
                 && Vec3.atCenterOf(lastPit).distanceTo(player.position()) <= REUSE_DISTANCE) {
             mode = Mode.PIT;
@@ -154,6 +149,12 @@ final class EndermanRefuge {
             mode = Mode.PIT;
             at = feet.below(2);
             x.logDirect("Losing to the enderman (" + HealthPolicy.hearts(player.getHealth()) + "): into a pit it can't reach into.");
+            return true;
+        }
+        if (!failed.contains(Mode.WATER) && has(Items.WATER_BUCKET) && level.dimension() != Level.NETHER) {
+            mode = Mode.WATER;
+            at = feet;
+            x.logDirect("Losing to the enderman (" + HealthPolicy.hearts(player.getHealth()) + "): water at my feet.");
             return true;
         }
         if (!failed.contains(Mode.POOL)) {
@@ -396,13 +397,31 @@ final class EndermanRefuge {
         }
         BlockPos floor = feet.below(3);
         if (!level.getBlockState(floor).isFaceSturdy(level, floor, Direction.UP)) return false;
+        if (!walled(level, feet.below(2))) return false;
         return digTicks <= MAX_DIG_TICKS;
     }
 
-    /** A pit dug before: its two blocks open, its floor solid. */
+    /**
+     * Solid all round both of the pit's levels, diagonals too: an enderman standing on lower ground beside it (a
+     * hillside, a ledge) would be level with the player and reach in.
+     */
+    static boolean walled(Level level, BlockPos floorFeet) {
+        for (int dy = 0; dy <= 1; dy++) {
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    if (dx == 0 && dz == 0) continue;
+                    BlockPos p = floorFeet.offset(dx, dy, dz);
+                    if (level.getBlockState(p).getCollisionShape(level, p).isEmpty()) return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /** A pit dug before: its two blocks open, its floor solid, walled all round. */
     private static boolean openPit(Level level, BlockPos floorFeet) {
         BlockPos floor = floorFeet.below();
-        return level.getBlockState(floorFeet).getCollisionShape(level, floorFeet).isEmpty()
+        return walled(level, floorFeet) && level.getBlockState(floorFeet).getCollisionShape(level, floorFeet).isEmpty()
                 && level.getBlockState(floorFeet.above()).getCollisionShape(level, floorFeet.above()).isEmpty()
                 && level.getFluidState(floorFeet).isEmpty()
                 && level.getBlockState(floor).isFaceSturdy(level, floor, Direction.UP);
