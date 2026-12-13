@@ -11,13 +11,13 @@ NORMAL = 2.3        # "normal clients:" 400 buttons
 NORMAL_AURA = 3.7   # -1000 aura stamp
 MEANWHILE = 4.7     # riser
 DROP = 5.25         # phonk drop + logo slam
-FEATURES = [        # one hit every 2 beats after the logo: (text, DIH module icon in icons/)
-    ("PACKET CONTROL", "Packetlogger"),
-    ("MACRO EDITOR", "Macros"),
-    ("BARITONE PATHING", "Matchmaking"),
-    ("#ai PLAYS FOR YOU", "Scripts"),
-    ("SEED MAP", "Serverinfo"),
-    ("ADDONS", "Addons"),
+FEATURES = [        # one hit every 2 beats after the logo: (text, Lucide icon in icons/)
+    ("PACKET CONTROL", "send"),
+    ("MACRO EDITOR", "workflow"),
+    ("BARITONE PATHING", "route"),
+    ("#ai PLAYS FOR YOU", "bot"),
+    ("SEED MAP", "map"),
+    ("ADDONS", "package-plus"),
 ]
 FEAT_SOUND = [      # (sfx clip, start second) under each hit
     ("holy_moly", 0.0),

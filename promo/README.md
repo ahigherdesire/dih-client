@@ -11,7 +11,7 @@ Real meme audio is in `sfx/`:
 
 `audio.py` adds a synthesized 130 BPM phonk cowbell beat, a riser, a choir swell and a sad trombone. Voice lines use espeak-ng.
 
-Images: Tung Tung Tung Sahur and `dafoe_looking_up.png` (supplied by hand) in `memes/`; DIH's own module icons (rendered from `assets/icons/*.svg`) in `icons/`; backgrounds from DIH's pixel-block art in `website/assets/og.png`.
+Images: Tung Tung Tung Sahur and `dafoe_looking_up.png` (supplied by hand) in `memes/`; feature icons from [Lucide](https://lucide.dev) (ISC, licence in `icons/LICENSE-lucide`), recoloured blue, in `icons/`; the DIH icon with its corner square recoloured light blue; backgrounds from DIH's pixel-block art in `website/assets/og.png`.
 
 ## Beats
 
@@ -21,7 +21,7 @@ Images: Tung Tung Tung Sahur and `dafoe_looking_up.png` (supplied by hand) in `m
 | 1.1 | Vine boom, deep-fried Tung Tung Tung Sahur with his chant: "the server admin:" |
 | 2.3 | "bruh", "normal clients: 400 random buttons nobody uses", sad trombone, **FAHH** on the -1000 AURA stamp |
 | 4.7 | "meanwhile DIH CLIENT:" riser |
-| 5.3 | Phonk drop, logo slam, then a feature on every second beat with its DIH icon, the real command typed in chat, an aura counter, and a meme line: holy moly (packets), "CRAFTING TABLE" (macros), "ENDER PEARL" (Baritone), "IRON GOLEM" (`#ai`), "WOODLAND MANSION" (seed map), pluh (addons) |
+| 5.3 | Phonk drop, logo slam, then a feature on every second beat with its icon, the real command typed in chat, an aura counter, and a meme line: holy moly (packets), "CRAFTING TABLE" (macros), "ENDER PEARL" (Baritone), "IRON GOLEM" (`#ai`), "WOODLAND MANSION" (seed map), pluh (addons) |
 | 11.7 | "bro turned on #ai and went to sleep", then Willem Dafoe looking up with a choir: "him waking up to what #ai farmed overnight" |
 | 14.3 | Tung Tung Tung Sahur again: "server admin: HOW IS HE DOING THAT??", then vine boom on the DIH logo: "him:" "I... AM STEVE." |
 | 18.4 | "rate DIH CLIENT out of 10:" **6 7** |

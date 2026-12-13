@@ -34,7 +34,18 @@ def font(path, size):
 
 # ---------- assets ----------
 LOGO = Image.open(os.path.join(TEX, "loading_logo.png")).convert("RGBA")
-ICON = Image.open(os.path.join(ROOT, "src/main/resources/assets/dihclient/icon.png")).convert("RGBA").resize((420, 420), Image.LANCZOS)
+def _blue_icon():
+    """The DIH icon with its red corner square recoloured light blue, so the whole video stays blue."""
+    import numpy as np
+    im = Image.open(os.path.join(ROOT, "src/main/resources/assets/dihclient/icon.png")).convert("RGBA").resize((420, 420), Image.LANCZOS)
+    a = np.array(im)
+    r, g, b = a[..., 0].astype(int), a[..., 1].astype(int), a[..., 2].astype(int)
+    red = (r > 120) & (r > g + 60) & (r > b + 60)
+    a[red, 0], a[red, 1], a[red, 2] = 90, 200, 255
+    return Image.fromarray(a, "RGBA")
+
+
+ICON = _blue_icon()
 OG = Image.open(os.path.join(ROOT, "website/assets/og.png")).convert("RGB")
 PIXELS = OG.crop((660, 0, 1040, 470)).resize((1700, 1984), Image.NEAREST)
 
@@ -193,7 +204,7 @@ def meme_card(img, m, cx, cy, width, scale=1.0, rot=0.0, border=8):
 
 
 def make_icon(name, size=440):
-    """DIH module icon from icons/, recoloured brand blue with a black outline so it reads on any background."""
+    """Feature icon from icons/ (Lucide, ISC), recoloured brand blue with a black outline so it reads on any background."""
     im = Image.open(os.path.join(HERE, "icons", name + ".png")).convert("RGBA")
     im.thumbnail((size, size), Image.LANCZOS)
     blue = Image.new("RGBA", im.size, BLUE + (255,))
