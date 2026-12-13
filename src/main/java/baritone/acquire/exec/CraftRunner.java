@@ -113,7 +113,16 @@ final class CraftRunner extends RunnerBase {
                         continue;
                     }
                     // The game has no recipe for it to hand (not unlocked yet): plan without crafting it.
-                    if (message != null && message.startsWith(NO_RECIPE)) x.uncraftable.add(step.item());
+                    if (message != null && message.startsWith(NO_RECIPE)) {
+                        x.uncraftable.add(step.item());
+                        // Every boat's recipe unlocks at once (being in water): one missing means all are.
+                        if (isBoat(step.item())) {
+                            for (var item : net.minecraft.core.registries.BuiltInRegistries.ITEM) {
+                                String id = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(item).toString();
+                                if (isBoat(id)) x.uncraftable.add(id);
+                            }
+                        }
+                    }
                     return Result.failed("crafting " + Step.shortId(step.item()) + " failed: " + message);
                 }
             }
@@ -135,6 +144,10 @@ final class CraftRunner extends RunnerBase {
     }
 
     private static final String NO_RECIPE = "no recipe for ";
+
+    static boolean isBoat(String id) {
+        return id.endsWith("_boat") || id.endsWith("_raft");
+    }
 
     /** Runs on a worker thread: finds the helper's recipe for the planner's and crafts {@code amount} items. */
     private static CraftExecutionResult craft(CraftSource recipe, int amount) {
