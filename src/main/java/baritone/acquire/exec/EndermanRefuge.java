@@ -35,12 +35,15 @@ final class EndermanRefuge {
 
     enum Mode { NONE, WATER, PIT, PILLAR, POOL }
 
-    /** Losing: this health or less (6 hearts) with an angry enderman at us; the pit takes a second or two to dig. */
-    static final float ENTER_HEALTH = 12;
-    /** Two or more of them at us: sooner. */
-    static final float ENTER_HEALTH_CROWD = 14;
-    /** Healed enough to go on: 8 hearts. */
-    static final float LEAVE_HEALTH = 16;
+    /**
+     * Losing: this health or less (7.5 hearts) with an angry enderman at us. A hit takes 3.5 hearts and getting in
+     * (a pit dug, a pillar built) takes a second or two under its hits: two of them must not kill.
+     */
+    static final float ENTER_HEALTH = 15;
+    /** Two or more of them at us: as soon as any health is gone; two hit twice as often. */
+    static final float ENTER_HEALTH_CROWD = 18;
+    /** Healed enough to go on: 9.5 hearts (going on at less only brings the next refuge on sooner). */
+    static final float LEAVE_HEALTH = 19;
     /** Out of a pit only with no angry enderman this near. */
     private static final double CLEAR_DISTANCE = 16;
     /** An open pit this near is gone back to rather than a new one dug. */
