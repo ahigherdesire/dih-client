@@ -282,7 +282,8 @@ public final class GuardianProcess extends BaritoneProcessHelper {
         }
         Settings s = Baritone.settings();
         decision = ThreatRanking.decide(senseOf(player), new ThreatRanking.Config(s.guardianFleeHealth.value,
-                s.guardianStopForPlayers.value, s.guardianAvoidFights.value, HuntTargets.wanted()));
+                s.guardianStopForPlayers.value, s.guardianAvoidFights.value, HuntTargets.wanted(),
+                HuntTargets.huntedTypes()));
     }
 
     private Sense senseOf(LocalPlayer player) {

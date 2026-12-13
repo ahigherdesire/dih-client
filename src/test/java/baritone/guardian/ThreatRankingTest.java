@@ -580,4 +580,35 @@ final class ThreatRankingTest {
         assertEquals(Response.FIGHT, ThreatRanking.decide(s.build(), CONFIG).response());
         assertEquals(Response.BACK_OFF, ThreatRanking.decide(s.build(), AVOID).response());
     }
+
+    private static Mob enderman(int id, double distance) {
+        return new Mob(id, "minecraft:enderman", distance, distance, true, false, false, false);
+    }
+
+    private static final Config HUNTING_ENDERMEN = new Config(10, true, true, java.util.Set.of(), java.util.Set.of("minecraft:enderman"));
+
+    @Test
+    void anEndermanHuntFightsItsEndermenItself() {
+        S s = new S();
+        s.mobs.add(enderman(1, 2));
+        assertEquals(Response.FIGHT, ThreatRanking.decide(s.build(), AVOID).response());
+        assertNull(ThreatRanking.decide(s.build(), HUNTING_ENDERMEN));
+    }
+
+    @Test
+    void lowHealthNextToAHuntedEndermanIsTheHuntsToShelterFrom() {
+        S s = new S();
+        s.health = 6;
+        s.canEat = true;
+        s.mobs.add(enderman(1, 2));
+        assertNull(ThreatRanking.decide(s.build(), HUNTING_ENDERMEN));
+    }
+
+    @Test
+    void anEndermanHuntStillLeavesOtherMobsToTheGuardian() {
+        S s = new S();
+        s.mobs.add(enderman(1, 6));
+        s.mobs.add(zombie(2, 2));
+        assertEquals(Response.RETREAT, ThreatRanking.decide(s.build(), HUNTING_ENDERMEN).response());
+    }
 }

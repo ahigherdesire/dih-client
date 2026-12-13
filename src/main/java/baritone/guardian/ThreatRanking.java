@@ -158,13 +158,21 @@ public final class ThreatRanking {
      *                    away from (an enderman, a spider, any when cornered or in a pit); from the rest walk on, and
      *                    run once they're close. Off, every hostile mob near is fought while health lasts.
      */
-    public record Config(int fleeHealth, boolean stopForPlayers, boolean avoidFights, java.util.Set<Integer> wanted) {
+    public record Config(int fleeHealth, boolean stopForPlayers, boolean avoidFights, java.util.Set<Integer> wanted,
+                         java.util.Set<String> huntedTypes) {
         public static final Config DEFAULT = new Config(10, true);
 
         public Config(int fleeHealth, boolean stopForPlayers) {
             this(fleeHealth, stopForPlayers, false, java.util.Set.of());
         }
+
+        public Config(int fleeHealth, boolean stopForPlayers, boolean avoidFights, java.util.Set<Integer> wanted) {
+            this(fleeHealth, stopForPlayers, avoidFights, wanted, java.util.Set.of());
+        }
     }
+
+    /** Within this of an angry mob of a hunted type, low health is the hunt's to deal with (its refuge). */
+    static final double HUNT_HOLDS_DISTANCE = 8;
 
     /** Faster than a running player: no getting away, so fought. */
     static final java.util.Set<String> OUTRUNS = java.util.Set.of("minecraft:spider", "minecraft:cave_spider",
@@ -274,6 +282,8 @@ public final class ThreatRanking {
             }
             case HOSTILE -> {
                 Mob attacker = mob(s, t.mobId());
+                // A hunt for its kind is running: the hunt fights it (its traps, its way out when losing).
+                if (attacker != null && c.huntedTypes().contains(attacker.type())) yield null;
                 if (inPit(attacker, s)) yield Response.FIGHT;
                 // Sealed in: nothing outside can reach; wait for health while it comes back, and for daylight to deal
                 // with the waiting mobs.
@@ -312,9 +322,18 @@ public final class ThreatRanking {
             }
             case PROJECTILE -> s.hasShield() ? Response.SHIELD : null;
             case DROWNING -> Response.SURFACE;
-            case LOW_HEALTH -> s.sheltered() ? Response.SHELTER : Response.EAT;
+            case LOW_HEALTH -> huntHolds(s, c) ? null : s.sheltered() ? Response.SHELTER : Response.EAT;
             case PLAYER_NEAR -> Response.HAND_BACK;
         };
+    }
+
+    /** An angry mob of a hunted type close by: the hunt shelters and eats on its own. */
+    static boolean huntHolds(Sense s, Config c) {
+        if (c.huntedTypes().isEmpty()) return false;
+        for (Mob m : s.mobs()) {
+            if (m.aggressive() && c.huntedTypes().contains(m.type()) && m.distance() <= HUNT_HOLDS_DISTANCE) return true;
+        }
+        return false;
     }
 
     private static double nearestAttacker(Sense s) {

@@ -109,6 +109,8 @@ final class KillRunner extends RunnerBase {
         if (x.have(step.item()) >= step.untilCount()) return Result.done();
         Result full = x.checkRoom(step.item());
         if (full != null) return full;
+        // Endermen are fought here, not by the Guardian: the boat trap and the refuge are the hunt's.
+        if (ROAMING.contains(step.entity())) baritone.guardian.HuntTargets.hunting(step.entity());
         for (int guard = 0; guard < 4; guard++) {
             switch (state) {
                 case SEEK -> {
@@ -209,6 +211,7 @@ final class KillRunner extends RunnerBase {
     public void cancel() {
         combat.release();
         baritone.guardian.HuntTargets.clear();
+        baritone.guardian.HuntTargets.stopHunting();
     }
 
     /**
