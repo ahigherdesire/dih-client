@@ -122,6 +122,13 @@ public final class AcquirePlanner {
     /** Casting obsidian takes two buckets: one for water, one to carry lava. */
     private static final int OBSIDIAN_BUCKETS = 2;
     private static final String ENDER_EYE = "minecraft:ender_eye";
+    private static final String ENDERMAN = "minecraft:enderman";
+    /** Boats any wood makes, the commonest first. */
+    private static final List<String> BOATS = List.of("minecraft:oak_boat", "minecraft:birch_boat",
+            "minecraft:spruce_boat", "minecraft:dark_oak_boat", "minecraft:acacia_boat", "minecraft:jungle_boat",
+            "minecraft:mangrove_boat", "minecraft:cherry_boat", "minecraft:pale_oak_boat");
+    /** Most a boat for the enderman hunt may add to the plan (ticks): two minutes of wood and crafting. */
+    private static final double BOAT_BUDGET = 2400;
     private static final String PIGLIN = "minecraft:piglin";
     private static final int PORTAL_OBSIDIAN = 10;
     /**
@@ -516,11 +523,36 @@ public final class AcquirePlanner {
                 s.addCost((kills - old.expectedKills()) * killTicks(k));
                 return true;
             }
+            if (src.entity().equals(ENDERMAN)) addEndermanBoat(s);
             if (!travelTo(s, k.location())) return false;
             s.inv.add(src.output(), need);
             int kills = actions(need, src.dropsPerKill());
             s.addCost(travel(k.distance()) + kills * killTicks(k));
             return emit(s, new Step.Kill(src.entity(), src.output(), s.inv.count(src.output()), kills), need, true);
+        }
+
+        /**
+         * A boat for the enderman hunt, when it comes cheap: an enderman a boat is put down on sits in it and can't
+         * teleport, so it dies to the sword without a fight (see EndermanBoatTrap). Optional, like the iron gear: the
+         * first wood that plans within {@link #BOAT_BUDGET} ticks, else none.
+         */
+        private void addEndermanBoat(PlanState s) {
+            for (String boat : BOATS) {
+                if (s.inv.count(boat) > 0) return;
+            }
+            for (String boat : BOATS) {
+                if (!knowledge.isItem(boat)) continue;
+                PlanState trial = s.copy();
+                trial.limit = Math.min(trial.limit, s.cost + BOAT_BUDGET);
+                try {
+                    if (obtain(trial, boat, 1) && trial.cost <= s.cost + BOAT_BUDGET) {
+                        s.become(trial);
+                        return;
+                    }
+                } catch (PlanState.OverBudget ignored) {
+                    // Too dear here: the hunt goes on without one.
+                }
+            }
         }
 
         /** A mob found anywhere (endermen) is thin on the ground: each one is looked for first. */
