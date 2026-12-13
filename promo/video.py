@@ -17,7 +17,8 @@ TEX = os.path.join(ROOT, "src/main/resources/assets/dihclient/textures/gui/title
 BLACK_F = "/usr/share/fonts/opentype/montserrat/Montserrat-Black.otf"
 BEBAS_F = "/usr/share/fonts/opentype/bebas-neue/BebasNeue-Bold.otf"
 BLUE = (61, 111, 255)
-RED = (235, 33, 46)
+CYAN = (90, 200, 255)
+NAVY = (8, 18, 60)
 GOLD = (255, 204, 0)
 BG = (11, 12, 16)
 
@@ -118,17 +119,17 @@ def flash(img, t, t0, col=(255, 255, 255), dur=0.12):
 _VIG = {}
 
 
-def vig(img, red=False):
-    """Darken (or redden) the edges; the center stays clean."""
-    if red not in _VIG:
+def vig(img, glow=False):
+    """Darken (or glow blue) the edges; the center stays clean."""
+    if glow not in _VIG:
         import numpy as np
         y, x = np.mgrid[0:H, 0:W]
         r = np.sqrt(((x - W / 2) / (W * 0.62)) ** 2 + ((y - H / 2) / (H * 0.62)) ** 2)
-        a = np.clip((r - 0.45) / 0.55, 0, 1) ** 1.6 * (235 if red else 215)
-        o = Image.new("RGBA", (W, H), ((210, 0, 0) if red else (0, 0, 0)) + (0,))
+        a = np.clip((r - 0.45) / 0.55, 0, 1) ** 1.6 * (235 if glow else 215)
+        o = Image.new("RGBA", (W, H), ((20, 70, 255) if glow else (0, 0, 0)) + (0,))
         o.putalpha(Image.fromarray(a.astype("uint8"), "L"))
-        _VIG[red] = o
-    img.alpha_composite(_VIG[red])
+        _VIG[glow] = o
+    img.alpha_composite(_VIG[glow])
 
 
 def ease_out(x):
@@ -192,9 +193,12 @@ def meme_card(img, m, cx, cy, width, scale=1.0, rot=0.0, border=8):
 
 
 def make_icon(name, size=440):
-    """DIH module icon from icons/, red with a black outline so it reads on any background."""
+    """DIH module icon from icons/, recoloured brand blue with a black outline so it reads on any background."""
     im = Image.open(os.path.join(HERE, "icons", name + ".png")).convert("RGBA")
     im.thumbnail((size, size), Image.LANCZOS)
+    blue = Image.new("RGBA", im.size, BLUE + (255,))
+    blue.putalpha(im.getchannel("A"))
+    im = blue
     pad = 24
     out = Image.new("RGBA", (im.width + 2 * pad, im.height + 2 * pad), (0, 0, 0, 0))
     a = im.getchannel("A")
@@ -250,7 +254,7 @@ def scene_boom(t):
     img = Image.new("RGBA", (W, H), (0, 0, 0, 255))
     meme_card(img, meme("TungTungTung"), W / 2, 1060, 860, 1.0 + 0.3 * lt, border=0)
     img = deep_fry(img, 0.45)
-    vig(img, red=True)
+    vig(img, glow=True)
     caption(img, "the server admin:", 300, 110)
     flash(img, t, HOOK_BOOM, (255, 255, 255), 0.08)
     return img
@@ -265,8 +269,8 @@ def scene_normal(t):
         s = pop(t, NORMAL_AURA, 0.12, 2.2)
         st = Image.new("RGBA", (900, 260), (0, 0, 0, 0))
         d = ImageDraw.Draw(st)
-        d.rounded_rectangle((10, 10, 890, 250), 30, outline=RED, width=18)
-        d.text((450, 135), "-1000 AURA", font=font(BEBAS_F, 165), fill=RED, anchor="mm")
+        d.rounded_rectangle((10, 10, 890, 250), 30, outline=CYAN, width=18)
+        d.text((450, 135), "-1000 AURA", font=font(BEBAS_F, 165), fill=CYAN, anchor="mm")
         paste_c(img, st, W / 2, 1180, s, rot=-12)
     return img
 
@@ -279,7 +283,7 @@ def scene_meanwhile(t):
     return img
 
 
-TINTS = [(10, 20, 70, 150), (90, 0, 10, 140), (0, 50, 60, 150), (40, 0, 80, 150)]
+TINTS = [(10, 20, 70, 150), (0, 40, 120, 140), (0, 50, 70, 150), (20, 10, 90, 150)]
 
 
 def bg_drop(t):
@@ -351,8 +355,8 @@ def scene_admin(t):
     lt = t - ADMIN
     img = Image.new("RGBA", (W, H), (0, 0, 0, 255))
     meme_card(img, meme("TungTungTung"), W / 2, 1100, 820, 1 + 0.08 * ease_out(lt / 1.2), border=0)
-    vig(img, red=True)
-    caption(img, "server admin:", 360, 100, fill=(255, 85, 85))
+    vig(img, glow=True)
+    caption(img, "server admin:", 360, 100, fill=CYAN)
     caption(img, "\"HOW IS HE DOING THAT??\"", 500, 72)
     return img
 
@@ -374,15 +378,15 @@ def scene_him(t):
 
 def scene_67(t):
     lt = t - SIXSEVEN
-    img = Image.new("RGBA", (W, H), (255, 230, 0, 255))
-    caption(img, "rate DIH CLIENT", 380, 100, highlight={"DIH": BLUE, "CLIENT": BLUE})
+    img = Image.new("RGBA", (W, H), BLUE + (255,))
+    caption(img, "rate DIH CLIENT", 380, 100, highlight={"DIH": GOLD, "CLIENT": GOLD})
     caption(img, "out of 10:", 500, 100)
     if lt > 0.75:
         bob = math.sin((lt - 0.75) * 16)
         d = ImageDraw.Draw(img)
         f = font(BEBAS_F, int(620 * pop(t, SIXSEVEN + 0.75, 0.12, 1.4)))
-        d.text((W / 2 - 190, 1150 - 90 * bob), "6", font=f, fill=RED, anchor="mm", stroke_width=16, stroke_fill=(0, 0, 0))
-        d.text((W / 2 + 190, 1150 + 90 * bob), "7", font=f, fill=RED, anchor="mm", stroke_width=16, stroke_fill=(0, 0, 0))
+        d.text((W / 2 - 190, 1150 - 90 * bob), "6", font=f, fill=(255, 255, 255), anchor="mm", stroke_width=16, stroke_fill=(0, 0, 0))
+        d.text((W / 2 + 190, 1150 + 90 * bob), "7", font=f, fill=(255, 255, 255), anchor="mm", stroke_width=16, stroke_fill=(0, 0, 0))
     return img
 
 
