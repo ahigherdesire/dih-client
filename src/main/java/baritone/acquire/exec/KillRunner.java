@@ -105,6 +105,16 @@ final class KillRunner extends RunnerBase {
 
     @Override
     public Result tick(boolean calcFailed, boolean safeToCancel) {
+        Result result = hunt(calcFailed);
+        // Over: the Guardian deals with endermen again.
+        if (result.kind() == Result.Kind.DONE || result.kind() == Result.Kind.FAILED || result.kind() == Result.Kind.FATAL) {
+            baritone.guardian.HuntTargets.clear();
+            baritone.guardian.HuntTargets.stopHunting();
+        }
+        return result;
+    }
+
+    private Result hunt(boolean calcFailed) {
         if (type == null || AcquirePlanner.NEVER_KILL.contains(step.entity())) return Result.failed("can't hunt " + step.entity());
         if (x.have(step.item()) >= step.untilCount()) return Result.done();
         Result full = x.checkRoom(step.item());
@@ -205,6 +215,11 @@ final class KillRunner extends RunnerBase {
         if (s == null) return null;
         combat.release();
         return s.goal() == null ? Result.pause() : walk(s.goal());
+    }
+
+    @Override
+    public boolean busy() {
+        return refuge.gettingIn();
     }
 
     @Override

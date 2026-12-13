@@ -62,6 +62,8 @@ final class EndermanRefuge {
     private int wait;
     /** The water is being scooped back up. */
     private boolean taking;
+    /** In the refuge (on the water, on the pit's floor, in the pool). */
+    private boolean settled;
     /** Kinds tried and failed since the last time the fight went well. */
     private final java.util.EnumSet<Mode> failed = java.util.EnumSet.noneOf(Mode.class);
 
@@ -72,6 +74,11 @@ final class EndermanRefuge {
 
     Mode mode() {
         return mode;
+    }
+
+    /** On the way into a refuge (pouring, digging, walking to the pool): a meal would stop that. */
+    boolean gettingIn() {
+        return mode != Mode.NONE && !settled;
     }
 
     /** A pause or a goal while sheltering. */
@@ -150,6 +157,7 @@ final class EndermanRefuge {
         mode = Mode.NONE;
         at = null;
         taking = false;
+        settled = false;
         ticks = 0;
         idle = 0;
     }
@@ -192,6 +200,7 @@ final class EndermanRefuge {
             return new Step(null);
         }
         ticks = 0;
+        settled = true;
         boolean done = healed(player) && !angryNear(player, 3);
         if (++idle > HOLD_TICKS) done = true;
         if (!done) {
@@ -238,6 +247,7 @@ final class EndermanRefuge {
             return new Step(new GoalBlock(at));
         }
         ticks = 0;
+        settled = true;
         EnderMan hit = inReach(player, target);
         if (hit != null) {
             idle = 0;
@@ -331,6 +341,7 @@ final class EndermanRefuge {
             return new Step(new GoalBlock(at));
         }
         ticks = 0;
+        settled = true;
         if ((healed(player) && !angryNear(player, 3)) || ++idle > HOLD_TICKS) {
             leave("healed (" + HealthPolicy.hearts(player.getHealth()) + ")");
             return null;

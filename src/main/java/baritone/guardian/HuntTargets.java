@@ -13,8 +13,11 @@ public final class HuntTargets {
     private static final Set<Integer> WANTED = ConcurrentHashMap.newKeySet();
     /** Mob types a running hunt fights itself (with its own traps and refuge), each until when (ms). */
     private static final java.util.Map<String, Long> HUNTED = new ConcurrentHashMap<>();
-    /** A hunt not heard from for this long has stopped. */
-    private static final long HUNT_TIMEOUT_MS = 2000;
+    /**
+     * A hunt not heard from for this long has stopped. Long: the hunt doesn't run while the job eats or the Guardian
+     * deals with another mob, and it clears this itself when it ends.
+     */
+    private static final long HUNT_TIMEOUT_MS = 60_000;
 
     private HuntTargets() {
     }
