@@ -21,7 +21,9 @@ import java.util.List;
  * WP 11 part 3: starting in the Nether with Overworld gear (iron armour, sword, shield, bow, food, blocks), {@code
  * #acquire blaze_rod 7} finds a fortress, gets to a blaze spawner and kills blazes until it has 7 rods. Easy
  * difficulty, since blazes don't spawn on peaceful; a death fails the seed. {@code DIH_BLAZE_SEEDS=a,b,c} changes
- * the seeds and {@code DIH_BLAZE_MINUTES} the limit per seed (default 30 game minutes).
+ * the seeds and {@code DIH_BLAZE_MINUTES} the limit per seed (default 30 game minutes). Random-seed rules by default
+ * (no seed map: the fortress found by exploring, by bricks in sight and the blaze spawner on the pie chart);
+ * {@code DIH_SET_SEED=true} lets it look the fortress up from the seed.
  */
 @SuppressWarnings("UnstableApiUsage")
 public final class BlazeRodGameTest implements FabricClientGameTest {
@@ -35,7 +37,10 @@ public final class BlazeRodGameTest implements FabricClientGameTest {
         List<String> seeds = env == null || env.isBlank() ? SEEDS : List.of(env.split(","));
         String minutes = System.getenv("DIH_BLAZE_MINUTES");
         int ticks = 20 * 60 * (minutes == null || minutes.isBlank() ? 30 : Integer.parseInt(minutes.trim()));
+        boolean setSeed = Boolean.parseBoolean(System.getenv("DIH_SET_SEED"));
+        context.runOnClient(client -> BaritoneAPI.getSettings().setSeed.value = setSeed);
         List<String> report = new ArrayList<>();
+        report.add(setSeed ? "set seed" : "random seed");
         try {
             for (String seed : seeds) report.add(seed(context, seed.trim(), ticks));
         } finally {
