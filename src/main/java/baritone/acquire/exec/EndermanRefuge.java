@@ -42,7 +42,7 @@ final class EndermanRefuge {
     /** Healed enough to go on: 8 hearts. */
     static final float LEAVE_HEALTH = 16;
     /** Out of a pit only with no angry enderman this near. */
-    private static final double CLEAR_DISTANCE = 12;
+    private static final double CLEAR_DISTANCE = 16;
     /** An open pit this near is gone back to rather than a new one dug. */
     private static final double REUSE_DISTANCE = 6;
     /** Longest wait in a refuge with nothing to hit. */
@@ -290,9 +290,11 @@ final class EndermanRefuge {
                 Vec3 top = Vec3.atCenterOf(block).add(0, 0.5, 0);
                 if (player.getEyePosition().distanceTo(top) > x.reach() - 0.3) {
                     digging = null;
-                    // Knocked away before any of it was dug: a new one where we landed, rather than a walk back.
-                    boolean untouched = block.equals(at.above()) && player.onGround();
-                    if (untouched && pitDiggable(level, feet)) {
+                    // Still flying from the knockback: where we land decides.
+                    if (!player.onGround()) return new Step(null);
+                    // Knocked out of reach: a new pit where we landed (a few seconds' digging) beats a walk back
+                    // under its hits.
+                    if (pitDiggable(level, feet)) {
                         at = feet.below(2);
                         return new Step(null);
                     }
