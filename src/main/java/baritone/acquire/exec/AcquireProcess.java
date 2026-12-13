@@ -299,6 +299,8 @@ public final class AcquireProcess extends BaritoneProcessHelper implements Acqui
                 throw new IllegalArgumentException("The item knowledge base failed to load: " + e.getMessage(), e);
             }
         }
+        // Crafts the game turned down this run (a recipe not unlocked yet) are planned without.
+        if (exec != null && !exec.uncraftable.isEmpty()) return new baritone.acquire.knowledge.WithoutRecipes(knowledge, exec.uncraftable);
         return knowledge;
     }
 

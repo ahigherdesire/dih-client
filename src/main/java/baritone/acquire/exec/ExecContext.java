@@ -38,6 +38,8 @@ final class ExecContext implements Helper {
      * them as not there, so a re-plan takes another way instead of the same unreachable block again.
      */
     final Set<String> unreachableBlocks = new HashSet<>();
+    /** Items whose recipe the game wouldn't craft this run (not unlocked yet): planned without from then on. */
+    final Set<String> uncraftable = new HashSet<>();
     /** The portal site being cast on in this run: a re-plan's caster picks up the frame where the last one left it. */
     PortalCast castSite;
     private final Supplier<Set<String>> neededItems;

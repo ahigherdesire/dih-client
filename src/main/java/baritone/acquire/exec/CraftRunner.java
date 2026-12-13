@@ -112,6 +112,8 @@ final class CraftRunner extends RunnerBase {
                         state = step.recipe().needsTable() ? State.WALK : State.RUN;
                         continue;
                     }
+                    // The game has no recipe for it to hand (not unlocked yet): plan without crafting it.
+                    if (message != null && message.startsWith(NO_RECIPE)) x.uncraftable.add(step.item());
                     return Result.failed("crafting " + Step.shortId(step.item()) + " failed: " + message);
                 }
             }
@@ -132,11 +134,13 @@ final class CraftRunner extends RunnerBase {
         }
     }
 
+    private static final String NO_RECIPE = "no recipe for ";
+
     /** Runs on a worker thread: finds the helper's recipe for the planner's and crafts {@code amount} items. */
     private static CraftExecutionResult craft(CraftSource recipe, int amount) {
         Minecraft mc = Minecraft.getInstance();
         CraftableRecipeOption option = pick(DihCraftingHelper.getCraftableRecipes(mc), recipe);
-        if (option == null) return CraftExecutionResult.failure("no recipe for " + Step.shortId(recipe.output()) + " is available");
+        if (option == null) return CraftExecutionResult.failure(NO_RECIPE + Step.shortId(recipe.output()) + " is available");
         return DihCraftingHelper.executeCraftImmediately(mc, option.recipeKey, option.recipeId, amount);
     }
 
