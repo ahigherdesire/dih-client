@@ -197,6 +197,7 @@ final class EndermanRefuge {
     private void leave(String why) {
         if (mode != Mode.NONE) x.logDirect("Out of the " + mode.name().toLowerCase() + ": " + why + ".");
         if (mode == Mode.PILLAR) x.baritone.getInputOverrideHandler().setInputForceState(baritone.api.utils.input.Input.JUMP, false);
+        if (mode == Mode.WATER) x.baritone.getInputOverrideHandler().setInputForceState(baritone.api.utils.input.Input.MOVE_FORWARD, false);
         mode = Mode.NONE;
         at = null;
         digging = null;
@@ -262,6 +263,7 @@ final class EndermanRefuge {
         boolean done = healed(player) && !angryNear(player, CLEAR_DISTANCE) || ++idle > HOLD_TICKS;
         EnderMan hit = done ? null : inReach(player, target);
         if (hit != null) {
+            x.baritone.getInputOverrideHandler().setInputForceState(baritone.api.utils.input.Input.MOVE_FORWARD, false);
             swing(player, hit);
             return new Step(null);
         }
@@ -270,9 +272,18 @@ final class EndermanRefuge {
             // Anywhere in its spread keeps them off; the flow carries a player off the source, and a path won't go
             // through flowing water, so only a player knocked right out of it walks back.
             if (!player.isInWater()) return new Step(new baritone.api.pathing.goals.GoalNear(at, 1));
-            x.look(new Rotation(player.getYRot(), 80), true);
+            // The flow carries us out to the edge of its spread, where one standing dry beside it reaches in: walk
+            // back up it (a path won't go through flowing water; walking beats the push).
+            Vec3 source = Vec3.atBottomCenterOf(at);
+            double dx = source.x - player.getX(), dz = source.z - player.getZ();
+            boolean back = dx * dx + dz * dz > 0.8 * 0.8;
+            x.baritone.getInputOverrideHandler().setInputForceState(baritone.api.utils.input.Input.MOVE_FORWARD, back);
+            float yaw = back ? (float) (Math.toDegrees(Math.atan2(dz, dx)) - 90) : player.getYRot();
+            x.look(new Rotation(yaw, back ? 30 : 80), true);
+            if (back) player.setYRot(yaw);
             return new Step(null);
         }
+        x.baritone.getInputOverrideHandler().setInputForceState(baritone.api.utils.input.Input.MOVE_FORWARD, false);
         // Healed: take the water back for the next time, from wherever the source is in reach.
         if (wait > 0) return new Step(null);
         if (++ticks > REACH_TICKS) {
