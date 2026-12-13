@@ -16,6 +16,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.Vec3;
 
 /**
  * The speedrunner's way out of an enderman fight that is being lost: get where it can't hit back, heal, then go on.
@@ -33,8 +34,8 @@ final class EndermanRefuge {
 
     enum Mode { NONE, WATER, PIT, POOL }
 
-    /** Losing: this health or less (5 hearts) with an angry enderman at us. */
-    static final float ENTER_HEALTH = 10;
+    /** Losing: this health or less (6 hearts) with an angry enderman at us; the pit takes a second or two to dig. */
+    static final float ENTER_HEALTH = 12;
     /** Two or more of them at us: sooner. */
     static final float ENTER_HEALTH_CROWD = 14;
     /** Healed enough to go on: 8 hearts. */
@@ -49,8 +50,6 @@ final class EndermanRefuge {
     private static final int POOL_RANGE = 10;
     /** Water this far round a spot in a pool: further than an enderman's reach from its shore. */
     private static final int POOL_MARGIN = 2;
-    /** Times the pit is started again after a knockback before trying something else. */
-    private static final int PIT_RESTARTS = 4;
     /** A bucket's answer comes back a few ticks later. */
     private static final int USE_WAIT_TICKS = 10;
 
@@ -66,7 +65,6 @@ final class EndermanRefuge {
     private boolean taking;
     /** The block being dug for the pit, to go on with rather than start over. */
     private BlockPos digging;
-    private int restarts;
     /** In the refuge (on the water, on the pit's floor, in the pool). */
     private boolean settled;
     /** Kinds tried and failed since the last time the fight went well. */
@@ -162,7 +160,6 @@ final class EndermanRefuge {
         mode = Mode.NONE;
         at = null;
         digging = null;
-        restarts = 0;
         taking = false;
         settled = false;
         ticks = 0;
@@ -246,41 +243,37 @@ final class EndermanRefuge {
 
     private Step pit(LocalPlayer player, EnderMan target, boolean calcFailed) {
         BlockPos feet = ctx.playerFeet();
-        boolean inPit = feet.getX() == at.getX() && feet.getZ() == at.getZ() && feet.getY() <= at.getY() && player.onGround();
+        Level level = ctx.world();
+        boolean inPit = feet.equals(at) && player.onGround();
         if (!inPit) {
             if (++ticks > REACH_TICKS) {
                 fail("couldn't dig the pit");
                 return null;
             }
-            int top = at.getY() + 2;
-            boolean offColumn = feet.getX() != at.getX() || feet.getZ() != at.getZ();
-            if (offColumn || feet.getY() > top || feet.getY() < at.getY()) {
-                // Knocked off the column (a hit's knockback) before the pit was deep enough: dig where we stand.
-                if (!player.onGround()) return new Step(null);
-                if (++restarts > PIT_RESTARTS || !pitDiggable(ctx.world(), feet)) {
-                    fail("kept getting knocked out of the pit");
-                    return null;
+            // Both blocks of the column, top first, mined from wherever a knockback leaves us (the progress on a block
+            // goes on while it is still in reach); then into it.
+            for (BlockPos block : new BlockPos[]{at.above(), at}) {
+                if (level.getBlockState(block).getCollisionShape(level, block).isEmpty()) continue;
+                Vec3 top = Vec3.atCenterOf(block).add(0, 0.5, 0);
+                if (player.getEyePosition().distanceTo(top) > x.reach() - 0.3) {
+                    digging = null;
+                    return new Step(new GoalBlock(at.above(2)));
                 }
-                at = feet.below(2);
-                digging = null;
+                selectTool(player, level.getBlockState(block));
+                x.lookAt(top, true);
+                var gameMode = ctx.minecraft().gameMode;
+                if (!block.equals(digging)) {
+                    gameMode.startDestroyBlock(block, Direction.UP);
+                    digging = block;
+                } else {
+                    gameMode.continueDestroyBlock(block, Direction.UP);
+                }
+                DihEntities.swing(player, InteractionHand.MAIN_HAND);
                 return new Step(null);
             }
-            // Straight down where we stand, by hand: a path would walk about under the knockback.
-            BlockPos below = feet.below();
-            if (!player.onGround() || ctx.world().getBlockState(below).isAir()) return new Step(null);
-            selectTool(player, ctx.world().getBlockState(below));
-            x.look(new Rotation(player.getYRot(), 90), true);
-            var gameMode = ctx.minecraft().gameMode;
-            if (!below.equals(digging)) {
-                gameMode.startDestroyBlock(below, Direction.UP);
-                digging = below;
-            } else {
-                gameMode.continueDestroyBlock(below, Direction.UP);
-            }
-            DihEntities.swing(player, InteractionHand.MAIN_HAND);
-            return new Step(null);
+            digging = null;
+            return new Step(new GoalBlock(at));
         }
-        restarts = 0;
         digging = null;
         ticks = 0;
         settled = true;
