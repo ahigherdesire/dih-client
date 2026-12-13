@@ -33,7 +33,7 @@ import net.minecraft.world.phys.Vec3;
  */
 final class EndermanRefuge {
 
-    enum Mode { NONE, WATER, PIT, POOL }
+    enum Mode { NONE, WATER, PIT, PILLAR, POOL }
 
     /** Losing: this health or less (6 hearts) with an angry enderman at us; the pit takes a second or two to dig. */
     static final float ENTER_HEALTH = 12;
@@ -57,6 +57,8 @@ final class EndermanRefuge {
     private static final int POOL_MARGIN = 2;
     /** A bucket's answer comes back a few ticks later. */
     private static final int USE_WAIT_TICKS = 10;
+    /** A pillar this high puts the feet above an enderman's head (2.9 tall), so its sideways reach misses. */
+    static final int PILLAR_HEIGHT = 3;
 
     private final IPlayerContext ctx;
     private final ExecContext x;
@@ -110,6 +112,7 @@ final class EndermanRefuge {
         Step step = switch (mode) {
             case WATER -> water(player, target);
             case PIT -> pit(player, target, calcFailed);
+            case PILLAR -> pillar(player, target);
             case POOL -> pool(player, calcFailed);
             case NONE -> null;
         };
@@ -160,6 +163,12 @@ final class EndermanRefuge {
             x.logDirect("Losing to the enderman (" + HealthPolicy.hearts(player.getHealth()) + "): water at my feet.");
             return true;
         }
+        if (!failed.contains(Mode.PILLAR) && pillarable(level, feet)) {
+            mode = Mode.PILLAR;
+            at = feet;
+            x.logDirect("Losing to the enderman (" + HealthPolicy.hearts(player.getHealth()) + "): up a pillar out of its reach.");
+            return true;
+        }
         if (!failed.contains(Mode.POOL)) {
             BlockPos pool = pool(level, feet);
             if (pool != null) {
@@ -169,11 +178,16 @@ final class EndermanRefuge {
                 return true;
             }
         }
+        if (Boolean.getBoolean("dih.combat.trace") && ctx.world().getGameTime() % 20 == 0) {
+            System.out.println("[Refuge] none: ground " + player.onGround() + " pitDiggable " + pitDiggable(level, feet)
+                    + " walled " + walled(level, feet.below(2)) + " blocks " + throwaways() + " failed " + failed);
+        }
         return false;
     }
 
     private void leave(String why) {
         if (mode != Mode.NONE) x.logDirect("Out of the " + mode.name().toLowerCase() + ": " + why + ".");
+        if (mode == Mode.PILLAR) x.baritone.getInputOverrideHandler().setInputForceState(baritone.api.utils.input.Input.JUMP, false);
         mode = Mode.NONE;
         at = null;
         digging = null;
@@ -374,7 +388,9 @@ final class EndermanRefuge {
         if (slot >= 0) player.getInventory().setSelectedSlot(slot);
         // Its body: aimed at its feet, the look from below the ground meets the pit's rim.
         var box = enderman.getBoundingBox();
-        x.lookAt(new net.minecraft.world.phys.Vec3((box.minX + box.maxX) / 2, box.minY + 1.2, (box.minZ + box.maxZ) / 2), true);
+        // From a pillar, its head: the nearest of it to the eye.
+        double y = mode == Mode.PILLAR ? box.maxY - 0.3 : box.minY + 1.2;
+        x.lookAt(new net.minecraft.world.phys.Vec3((box.minX + box.maxX) / 2, y, (box.minZ + box.maxZ) / 2), true);
         if (player.getAttackStrengthScale(0.5F) >= 0.95F) {
             ctx.minecraft().gameMode.attack(player, enderman);
             DihEntities.swing(player, InteractionHand.MAIN_HAND);
@@ -447,6 +463,92 @@ final class EndermanRefuge {
         }
         double perTick = best / hardness / (drops ? 30.0 : 100.0);
         return (int) Math.ceil(1.0 / perTick);
+    }
+
+    // ---------------------------------------------------------------- the pillar
+
+    private Step pillar(LocalPlayer player, EnderMan target) {
+        Level level = ctx.world();
+        var input = x.baritone.getInputOverrideHandler();
+        BlockPos next = at;
+        while (next.getY() < at.getY() + PILLAR_HEIGHT && !level.getBlockState(next).getCollisionShape(level, next).isEmpty()) {
+            next = next.above();
+        }
+        boolean onColumn = Math.abs(player.getX() - (at.getX() + 0.5)) < 0.5 && Math.abs(player.getZ() - (at.getZ() + 0.5)) < 0.5;
+        boolean onTop = next.getY() >= at.getY() + PILLAR_HEIGHT && onColumn && player.onGround()
+                && ctx.playerFeet().getY() >= at.getY() + PILLAR_HEIGHT;
+        if (!onTop) {
+            input.setInputForceState(baritone.api.utils.input.Input.JUMP, false);
+            if (++ticks > REACH_TICKS) {
+                fail("couldn't build the pillar");
+                return null;
+            }
+            if (!onColumn) {
+                // Knocked off: a new one where we land (the blocks of the old one are left).
+                if (!player.onGround()) return new Step(null);
+                if (pillarable(level, ctx.playerFeet())) {
+                    at = ctx.playerFeet();
+                    return new Step(null);
+                }
+                fail("knocked off the pillar");
+                return null;
+            }
+            int slot = InventoryOps.toHotbar(ctx, EndermanRefuge::throwaway);
+            if (slot < 0) {
+                fail("out of blocks");
+                return null;
+            }
+            player.getInventory().setSelectedSlot(slot);
+            x.look(new Rotation(player.getYRot(), 90), true);
+            player.setXRot(90);
+            if (player.onGround()) input.setInputForceState(baritone.api.utils.input.Input.JUMP, true);
+            // High enough over the next block's place: onto the top of the one under it.
+            if (player.getY() >= next.getY() + 1.0) {
+                BlockPos under = next.below();
+                var hit = new net.minecraft.world.phys.BlockHitResult(Vec3.atCenterOf(under).add(0, 0.5, 0), Direction.UP, under, false);
+                ctx.playerController().processRightClickBlock(player, level, InteractionHand.MAIN_HAND, hit);
+                DihEntities.swing(player, InteractionHand.MAIN_HAND);
+            }
+            return new Step(null);
+        }
+        input.setInputForceState(baritone.api.utils.input.Input.JUMP, false);
+        ticks = 0;
+        settled = true;
+        EnderMan hit = inReach(player, target);
+        if (hit != null) {
+            idle = 0;
+            swing(player, hit);
+            return new Step(null);
+        }
+        if (healed(player) && !angryNear(player, CLEAR_DISTANCE) || ++idle > HOLD_TICKS) {
+            leave("healed (" + HealthPolicy.hearts(player.getHealth()) + ")");
+            return null;
+        }
+        x.look(new Rotation(player.getYRot(), 60), true);
+        return new Step(null);
+    }
+
+    /** On the ground, with blocks enough and open air for the pillar and the player on it. */
+    private boolean pillarable(Level level, BlockPos feet) {
+        if (!ctx.player().onGround() || throwaways() < PILLAR_HEIGHT) return false;
+        BlockPos floor = feet.below();
+        if (!level.getBlockState(floor).isFaceSturdy(level, floor, Direction.UP)) return false;
+        for (int dy = 0; dy < PILLAR_HEIGHT + 2; dy++) {
+            BlockPos p = feet.above(dy);
+            if (!level.getBlockState(p).getCollisionShape(level, p).isEmpty() || !level.getFluidState(p).isEmpty()) return false;
+        }
+        return true;
+    }
+
+    private static boolean throwaway(ItemStack s) {
+        return !s.isEmpty() && baritone.Baritone.settings().acceptableThrowawayItems.value.contains(s.getItem())
+                && s.getItem() instanceof net.minecraft.world.item.BlockItem;
+    }
+
+    private int throwaways() {
+        int n = 0;
+        for (ItemStack s : ctx.player().getInventory().getNonEquipmentItems()) if (throwaway(s)) n += s.getCount();
+        return n;
     }
 
     // ---------------------------------------------------------------- a pool
