@@ -40,6 +40,10 @@ final class EndermanRefuge {
     static final float ENTER_HEALTH_CROWD = 14;
     /** Healed enough to go on: 8 hearts. */
     static final float LEAVE_HEALTH = 16;
+    /** Out of a pit only with no angry enderman this near. */
+    private static final double CLEAR_DISTANCE = 12;
+    /** An open pit this near is gone back to rather than a new one dug. */
+    private static final double REUSE_DISTANCE = 6;
     /** Longest wait in a refuge with nothing to hit. */
     private static final int HOLD_TICKS = 1200;
     /** Longest try at getting into one (digging, walking to the pool) before trying the next kind. */
@@ -63,6 +67,8 @@ final class EndermanRefuge {
     private int wait;
     /** The water is being scooped back up. */
     private boolean taking;
+    /** The last pit dug, gone back to while it is near and open. */
+    private BlockPos lastPit;
     /** The block being dug for the pit, to go on with rather than start over. */
     private BlockPos digging;
     /** In the refuge (on the water, on the pit's floor, in the pool). */
@@ -135,6 +141,13 @@ final class EndermanRefuge {
             mode = Mode.WATER;
             at = feet;
             x.logDirect("Losing to the enderman (" + HealthPolicy.hearts(player.getHealth()) + "): water at my feet.");
+            return true;
+        }
+        if (!failed.contains(Mode.PIT) && lastPit != null && openPit(level, lastPit)
+                && Vec3.atCenterOf(lastPit).distanceTo(player.position()) <= REUSE_DISTANCE) {
+            mode = Mode.PIT;
+            at = lastPit;
+            x.logDirect("Losing to the enderman (" + HealthPolicy.hearts(player.getHealth()) + "): back into the pit.");
             return true;
         }
         if (!failed.contains(Mode.PIT) && pitDiggable(level, feet)) {
@@ -257,6 +270,12 @@ final class EndermanRefuge {
                 Vec3 top = Vec3.atCenterOf(block).add(0, 0.5, 0);
                 if (player.getEyePosition().distanceTo(top) > x.reach() - 0.3) {
                     digging = null;
+                    // Knocked away before any of it was dug: a new one where we landed, rather than a walk back.
+                    boolean untouched = block.equals(at.above()) && player.onGround();
+                    if (untouched && pitDiggable(level, feet)) {
+                        at = feet.below(2);
+                        return new Step(null);
+                    }
                     return new Step(new GoalBlock(at.above(2)));
                 }
                 selectTool(player, level.getBlockState(block));
@@ -277,13 +296,15 @@ final class EndermanRefuge {
         digging = null;
         ticks = 0;
         settled = true;
+        lastPit = at;
         EnderMan hit = inReach(player, target);
         if (hit != null) {
             idle = 0;
             swing(player, hit);
             return new Step(null);
         }
-        if (healed(player) || ++idle > HOLD_TICKS) {
+        // Out only once healed with none of them about: an angry one near takes the health straight back.
+        if (healed(player) && !angryNear(player, CLEAR_DISTANCE) || ++idle > HOLD_TICKS) {
             leave("healed (" + HealthPolicy.hearts(player.getHealth()) + ")");
             return null;
         }
@@ -357,6 +378,15 @@ final class EndermanRefuge {
         BlockPos floor = feet.below(3);
         if (!level.getBlockState(floor).isFaceSturdy(level, floor, Direction.UP)) return false;
         return digTicks <= MAX_DIG_TICKS;
+    }
+
+    /** A pit dug before: its two blocks open, its floor solid. */
+    private static boolean openPit(Level level, BlockPos floorFeet) {
+        BlockPos floor = floorFeet.below();
+        return level.getBlockState(floorFeet).getCollisionShape(level, floorFeet).isEmpty()
+                && level.getBlockState(floorFeet.above()).getCollisionShape(level, floorFeet.above()).isEmpty()
+                && level.getFluidState(floorFeet).isEmpty()
+                && level.getBlockState(floor).isFaceSturdy(level, floor, Direction.UP);
     }
 
     /** Ticks to break {@code state} with the best tool carried, or -1 when it can't be broken. */
