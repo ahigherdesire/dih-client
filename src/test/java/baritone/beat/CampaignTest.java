@@ -109,6 +109,23 @@ final class CampaignTest {
     }
 
     @Test
+    void aRandomSeedSpeedrunWantsSparePearlsForTheEyesItThrows() {
+        var was = Phase.randomSeed;
+        try {
+            Phase.randomSeed = () -> true;
+            assertEquals(List.of(new Goal.ItemGoal("minecraft:blaze_rod", Phase.RANDOM_SEED_BLAZE_RODS)),
+                    Phase.BLAZE_RODS.goals(have(Map.of()), true));
+            assertEquals(List.of(new Goal.ItemGoal("minecraft:ender_pearl", Phase.RANDOM_SEED_PEARLS)),
+                    Phase.PEARLS.goals(have(Map.of()), true));
+            assertEquals(List.of(new Goal.ItemGoal("minecraft:ender_eye", Phase.RANDOM_SEED_PEARLS)),
+                    Phase.EYES.goals(have(Map.of()), true));
+            assertEquals("pearls 12/14", Phase.PEARLS.progress(have(Map.of("minecraft:ender_pearl", 12)), true));
+        } finally {
+            Phase.randomSeed = was;
+        }
+    }
+
+    @Test
     void theSpeedrunSkipsTheGearAndWantsFewerRodsAndPearls() {
         assertEquals(List.of(new Goal.ItemGoal("minecraft:white_bed", Phase.SPEEDRUN_BEDS)), Phase.GEAR.goals(have(Map.of()), true));
         assertEquals(List.of(), Phase.GEAR.goals(have(Map.of("minecraft:red_bed", Phase.SPEEDRUN_BEDS)), true));

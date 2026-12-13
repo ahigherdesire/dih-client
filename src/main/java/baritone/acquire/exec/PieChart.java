@@ -56,6 +56,35 @@ final class PieChart {
         return find(ctx, e -> e instanceof SpawnerBlockEntity).stream().filter(where).findFirst().orElse(null);
     }
 
+    /**
+     * The nearest spawner on the pie chart for {@code mob} ("minecraft:blaze"), or null. The pie chart doesn't name the
+     * mob, but the spawner's cage shows it spinning to anyone near: a fortress's blaze spawner is told from a bastion's
+     * magma cube one, the portal room's silverfish spawner from a mineshaft's cave spiders. A spawner whose mob can't
+     * be read is taken.
+     */
+    static BlockPos spawnerOf(IPlayerContext ctx, String mob, Predicate<BlockPos> where) {
+        return find(ctx, e -> e instanceof SpawnerBlockEntity spawner && mobMatches(spawner, mob)).stream()
+                .filter(where).findFirst().orElse(null);
+    }
+
+    private static boolean mobMatches(SpawnerBlockEntity spawner, String mob) {
+        String id = mobOf(spawner);
+        return id == null || id.equals(mob);
+    }
+
+    /** The mob a spawner makes ("minecraft:blaze"), or null when it can't be read. */
+    static String mobOf(SpawnerBlockEntity spawner) {
+        try {
+            var data = ((dihclient.mixin.accessor.DihBaseSpawnerAccessor) spawner.getSpawner()).dih$getNextSpawnData();
+            if (data == null) return null;
+            var tag = data.getEntityToSpawn();
+            String id = tag == null ? "" : tag.getString("id").orElse("");
+            return id.isBlank() ? null : id.toLowerCase(java.util.Locale.ROOT);
+        } catch (Throwable e) {
+            return null;
+        }
+    }
+
     /** The nearest chest on the pie chart that {@code where} accepts, or null. */
     static BlockPos chest(IPlayerContext ctx, Predicate<BlockPos> where) {
         return find(ctx, e -> e instanceof ChestBlockEntity).stream().filter(where).findFirst().orElse(null);

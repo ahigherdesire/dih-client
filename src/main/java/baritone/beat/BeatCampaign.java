@@ -46,6 +46,7 @@ public final class BeatCampaign extends Behavior {
     private boolean listening;
 
     public BeatCampaign(Baritone baritone) {
+        Phase.randomSeed = () -> !Baritone.settings().setSeed.value;
         super(baritone);
         if (primary == null) {
             primary = this;

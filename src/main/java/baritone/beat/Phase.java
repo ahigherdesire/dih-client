@@ -27,10 +27,34 @@ public enum Phase {
     /** Pearls to get: 12 for the eyes, and 4 spare for eyes that break when thrown to find the stronghold. */
     public static final int PEARLS_WANTED = 16;
     public static final int EYES_WANTED = 12;
-    /** The speedrun's blaze rods: 6 make exactly the 12 powder 12 eyes need. */
+    /** The set-seed speedrun's blaze rods: 6 make exactly the 12 powder 12 eyes need. */
     public static final int SPEEDRUN_BLAZE_RODS = 6;
-    /** The speedrun's pearls: the stronghold comes from the seed, so no eye is thrown and none breaks. */
+    /** The set-seed speedrun's pearls: the stronghold comes from the seed, so no eye is thrown and none breaks. */
     public static final int SPEEDRUN_PEARLS = 12;
+    /** The random-seed speedrun's blaze rods: 7 make the 14 powder for 14 eyes. */
+    public static final int RANDOM_SEED_BLAZE_RODS = 7;
+    /** The random-seed speedrun's pearls: eyes are thrown to find the stronghold, and one in five breaks: 2 spare. */
+    public static final int RANDOM_SEED_PEARLS = 14;
+    /**
+     * Whether the run is on a random seed (eyes are thrown, so spares are wanted). Set seed until {@code #beat} wires
+     * it to the {@code setSeed} setting.
+     */
+    public static volatile java.util.function.BooleanSupplier randomSeed = () -> false;
+
+    /** The speedrun's blaze rods for the seed mode. */
+    public static int speedrunBlazeRods() {
+        return randomSeed.getAsBoolean() ? RANDOM_SEED_BLAZE_RODS : SPEEDRUN_BLAZE_RODS;
+    }
+
+    /** The speedrun's pearls for the seed mode. */
+    public static int speedrunPearls() {
+        return randomSeed.getAsBoolean() ? RANDOM_SEED_PEARLS : SPEEDRUN_PEARLS;
+    }
+
+    /** The speedrun's eyes: one per pearl (12 on a set seed). */
+    public static int speedrunEyes() {
+        return randomSeed.getAsBoolean() ? RANDOM_SEED_PEARLS : EYES_WANTED;
+    }
     /** The speedrun's first phase: beds for the dragon, from the sheep around spawn, instead of armour. */
     public static final String SPEEDRUN_BED = "minecraft:white_bed";
     public static final int SPEEDRUN_BEDS = baritone.acquire.planner.AcquirePlanner.SPEEDRUN_BEDS;
@@ -82,10 +106,13 @@ public enum Phase {
                     return beds(have) >= SPEEDRUN_BEDS ? List.of() : List.of(new Goal.ItemGoal(SPEEDRUN_BED, SPEEDRUN_BEDS));
                 }
                 case BLAZE_RODS -> {
-                    return item("minecraft:blaze_rod", SPEEDRUN_BLAZE_RODS, have);
+                    return item("minecraft:blaze_rod", speedrunBlazeRods(), have);
                 }
                 case PEARLS -> {
-                    return item("minecraft:ender_pearl", SPEEDRUN_PEARLS, have);
+                    return item("minecraft:ender_pearl", speedrunPearls(), have);
+                }
+                case EYES -> {
+                    return item("minecraft:ender_eye", speedrunEyes(), have);
                 }
                 default -> {
                 }
@@ -117,10 +144,13 @@ public enum Phase {
                     return "beds " + Math.min(beds(have), SPEEDRUN_BEDS) + "/" + SPEEDRUN_BEDS;
                 }
                 case BLAZE_RODS -> {
-                    return label + " " + Math.min(have.applyAsInt("minecraft:blaze_rod"), SPEEDRUN_BLAZE_RODS) + "/" + SPEEDRUN_BLAZE_RODS;
+                    return label + " " + Math.min(have.applyAsInt("minecraft:blaze_rod"), speedrunBlazeRods()) + "/" + speedrunBlazeRods();
                 }
                 case PEARLS -> {
-                    return label + " " + Math.min(have.applyAsInt("minecraft:ender_pearl"), SPEEDRUN_PEARLS) + "/" + SPEEDRUN_PEARLS;
+                    return label + " " + Math.min(have.applyAsInt("minecraft:ender_pearl"), speedrunPearls()) + "/" + speedrunPearls();
+                }
+                case EYES -> {
+                    return label + " " + Math.min(have.applyAsInt("minecraft:ender_eye"), speedrunEyes()) + "/" + speedrunEyes();
                 }
                 default -> {
                 }

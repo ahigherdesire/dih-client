@@ -186,7 +186,7 @@ public final class LocateRunner extends RunnerBase {
                         }
                         if (brickGoal == null && !setSeed()) {
                             // The pie chart: the portal room's spawner, dug straight to.
-                            BlockPos spawner = PieChart.spawner(ctx, p -> p.getY() < 60 && !beenNear(p));
+                            BlockPos spawner = PieChart.spawnerOf(ctx, "minecraft:silverfish", p -> p.getY() < 60 && !beenNear(p));
                             if (spawner != null) {
                                 if (trace()) System.out.println("[LocateRunner] pie chart: spawner at " + spawner.toShortString());
                                 brickGoal = spawner;
@@ -478,7 +478,7 @@ public final class LocateRunner extends RunnerBase {
     /** Random seed, in the Nether: a spawner on the pie chart is a fortress's blaze spawner (or a bastion's). */
     private BlockPos fortressSpawner() {
         if (ctx.world().dimension() != net.minecraft.world.level.Level.NETHER) return null;
-        BlockPos spawner = PieChart.spawner(ctx, p -> notFortress.stream().noneMatch(b -> b.distSqr(p) < 24 * 24));
+        BlockPos spawner = PieChart.spawnerOf(ctx, "minecraft:blaze", p -> notFortress.stream().noneMatch(b -> b.distSqr(p) < 24 * 24));
         if (spawner != null && trace()) System.out.println("[LocateRunner] pie chart: spawner at " + spawner.toShortString());
         return spawner;
     }
