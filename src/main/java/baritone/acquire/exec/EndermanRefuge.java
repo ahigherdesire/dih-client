@@ -1,0 +1,384 @@
+package baritone.acquire.exec;
+
+import baritone.api.pathing.goals.Goal;
+import baritone.api.pathing.goals.GoalBlock;
+import baritone.api.utils.IPlayerContext;
+import baritone.api.utils.Rotation;
+import dihclient.util.DihEntities;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.tags.FluidTags;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.monster.EnderMan;
+import net.minecraft.world.entity.vehicle.boat.AbstractBoat;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
+
+/**
+ * The speedrunner's way out of an enderman fight that is being lost: get where it can't hit back, heal, then go on.
+ * <ul>
+ *   <li><b>Water</b>, poured from a bucket at the feet: an enderman never walks into water and teleports away when it
+ *   is wet, so standing in the spread of a source keeps them all off. Scooped back up once healed.</li>
+ *   <li><b>A pit two deep</b> (the roof is the ground above the head): a mob's melee reach only widens sideways, so an
+ *   enderman standing on the ground beside it can't hit a player whose head is below that ground, while the player
+ *   still hits its legs. Fought from there until it dies or the player has healed.</li>
+ *   <li><b>A pool</b> near enough to get into, as the bucket's water, when neither of those can be had.</li>
+ * </ul>
+ * Eating goes on meanwhile (the acquire's heal check runs whenever the step pauses).
+ */
+final class EndermanRefuge {
+
+    enum Mode { NONE, WATER, PIT, POOL }
+
+    /** Losing: this health or less (5 hearts) with an angry enderman at us. */
+    static final float ENTER_HEALTH = 10;
+    /** Two or more of them at us: sooner. */
+    static final float ENTER_HEALTH_CROWD = 14;
+    /** Healed enough to go on: 8 hearts. */
+    static final float LEAVE_HEALTH = 16;
+    /** Longest wait in a refuge with nothing to hit. */
+    private static final int HOLD_TICKS = 1200;
+    /** Longest try at getting into one (digging, walking to the pool) before trying the next kind. */
+    private static final int REACH_TICKS = 200;
+    /** Digging the pit must take no longer than this, in ticks for both blocks. */
+    static final int MAX_DIG_TICKS = 60;
+    /** How far a pool may be. */
+    private static final int POOL_RANGE = 10;
+    /** Water this far round a spot in a pool: further than an enderman's reach from its shore. */
+    private static final int POOL_MARGIN = 2;
+    /** A bucket's answer comes back a few ticks later. */
+    private static final int USE_WAIT_TICKS = 10;
+
+    private final IPlayerContext ctx;
+    private final ExecContext x;
+    private Mode mode = Mode.NONE;
+    /** The water poured, the pit's floor, or the pool spot. */
+    private BlockPos at;
+    private int ticks;
+    private int idle;
+    private int wait;
+    /** The water is being scooped back up. */
+    private boolean taking;
+    /** Kinds tried and failed since the last time the fight went well. */
+    private final java.util.EnumSet<Mode> failed = java.util.EnumSet.noneOf(Mode.class);
+
+    EndermanRefuge(ExecContext x) {
+        this.x = x;
+        this.ctx = x.ctx;
+    }
+
+    Mode mode() {
+        return mode;
+    }
+
+    /** A pause or a goal while sheltering. */
+    record Step(Goal goal) {
+    }
+
+    /**
+     * One tick against {@code target} (null between fights, to keep holding a refuge that is still needed). Null when
+     * no refuge is wanted: the fight goes on the usual way.
+     */
+    Step tick(EnderMan target, boolean calcFailed) {
+        LocalPlayer player = ctx.player();
+        if (wait > 0) wait--;
+        if (mode == Mode.NONE) {
+            if (player.getHealth() >= LEAVE_HEALTH) failed.clear();
+            if (!losing(player, target)) return null;
+            if (!enter(player)) return null;
+        }
+        Step step = switch (mode) {
+            case WATER -> water(player, target);
+            case PIT -> pit(player, target, calcFailed);
+            case POOL -> pool(player, calcFailed);
+            case NONE -> null;
+        };
+        if (Boolean.getBoolean("dih.combat.trace") && ctx.world().getGameTime() % 10 == 0) {
+            System.out.println("[Refuge] " + mode + " at " + (at == null ? "-" : at.toShortString()) + " feet " + ctx.playerFeet().toShortString()
+                    + " health " + player.getHealth() + " ticks " + ticks + " idle " + idle + " step " + (step == null ? "none" : step.goal()));
+        }
+        return step;
+    }
+
+    private boolean losing(LocalPlayer player, EnderMan target) {
+        float health = player.getHealth();
+        if (health > ENTER_HEALTH_CROWD) return false;
+        long angry = ctx.entitiesStream().filter(e -> e instanceof EnderMan m && angry(m) && e.distanceToSqr(player) <= 8 * 8).count();
+        if (angry == 0) return false;
+        return health <= ENTER_HEALTH || angry >= 2;
+    }
+
+    private static boolean angry(EnderMan m) {
+        return m.isAlive() && m.isCreepy() && !(m.getVehicle() instanceof AbstractBoat);
+    }
+
+    /** Picks the best refuge to hand; false when there is none. */
+    private boolean enter(LocalPlayer player) {
+        Level level = ctx.world();
+        BlockPos feet = ctx.playerFeet();
+        ticks = 0;
+        idle = 0;
+        if (!failed.contains(Mode.WATER) && has(Items.WATER_BUCKET) && level.dimension() != Level.NETHER) {
+            mode = Mode.WATER;
+            at = feet;
+            x.logDirect("Losing to the enderman (" + HealthPolicy.hearts(player.getHealth()) + "): water at my feet.");
+            return true;
+        }
+        if (!failed.contains(Mode.PIT) && pitDiggable(level, feet)) {
+            mode = Mode.PIT;
+            at = feet.below(2);
+            x.logDirect("Losing to the enderman (" + HealthPolicy.hearts(player.getHealth()) + "): into a pit it can't reach into.");
+            return true;
+        }
+        if (!failed.contains(Mode.POOL)) {
+            BlockPos pool = pool(level, feet);
+            if (pool != null) {
+                mode = Mode.POOL;
+                at = pool;
+                x.logDirect("Losing to the enderman (" + HealthPolicy.hearts(player.getHealth()) + "): into the water at " + pool.toShortString() + ".");
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void leave(String why) {
+        if (mode != Mode.NONE) x.logDirect("Out of the " + mode.name().toLowerCase() + ": " + why + ".");
+        mode = Mode.NONE;
+        at = null;
+        taking = false;
+        ticks = 0;
+        idle = 0;
+    }
+
+    private void fail(String why) {
+        failed.add(mode);
+        leave(why);
+    }
+
+    private boolean healed(LocalPlayer player) {
+        return player.getHealth() >= LEAVE_HEALTH;
+    }
+
+    // ---------------------------------------------------------------- water from a bucket
+
+    private Step water(LocalPlayer player, EnderMan target) {
+        Level level = ctx.world();
+        boolean poured = level.getFluidState(at).is(FluidTags.WATER) && level.getFluidState(at).isSource();
+        if (!poured) {
+            if (wait > 0) return new Step(null);
+            if (taking) {
+                leave("healed (" + HealthPolicy.hearts(player.getHealth()) + "), water taken back");
+                return null;
+            }
+            if (++ticks > REACH_TICKS / 4 || !has(Items.WATER_BUCKET)) {
+                fail("couldn't pour the water");
+                return null;
+            }
+            if (!player.onGround() || !ctx.playerFeet().equals(at)) {
+                // Knocked off the spot: pour where we are now.
+                if (player.onGround()) at = ctx.playerFeet();
+                return new Step(null);
+            }
+            BlockPos below = at.below();
+            if (!level.getBlockState(at).isAir() || !level.getBlockState(below).isFaceSturdy(level, below, Direction.UP)) {
+                fail("no ground to pour on");
+                return null;
+            }
+            use(Items.WATER_BUCKET);
+            return new Step(null);
+        }
+        ticks = 0;
+        boolean done = healed(player) && !angryNear(player, 3);
+        if (++idle > HOLD_TICKS) done = true;
+        if (!done) {
+            // Stay on the source: the flow carries a player off it.
+            if (!ctx.playerFeet().equals(at)) return new Step(new GoalBlock(at));
+            x.look(new Rotation(player.getYRot(), 80), true);
+            return new Step(null);
+        }
+        // Healed: take the water back for the next time.
+        if (wait > 0) return new Step(null);
+        if (!ctx.playerFeet().equals(at)) return new Step(new GoalBlock(at));
+        if (has(Items.BUCKET)) {
+            taking = true;
+            use(Items.BUCKET);
+            if (++ticks > 6) leave("healed (" + HealthPolicy.hearts(player.getHealth()) + "), couldn't take the water back");
+            return new Step(null);
+        }
+        leave("healed (" + HealthPolicy.hearts(player.getHealth()) + ")");
+        return null;
+    }
+
+    /** Uses {@code item} straight down at the feet. */
+    private void use(net.minecraft.world.item.Item item) {
+        LocalPlayer player = ctx.player();
+        int slot = InventoryOps.toHotbar(ctx, s -> s.is(item));
+        if (slot < 0) return;
+        player.getInventory().setSelectedSlot(slot);
+        Rotation down = new Rotation(player.getYRot(), 90);
+        x.look(down, true);
+        player.setXRot(90);
+        ctx.playerController().processRightClick(player, ctx.world(), InteractionHand.MAIN_HAND);
+        wait = USE_WAIT_TICKS;
+    }
+
+    // ---------------------------------------------------------------- the pit
+
+    private Step pit(LocalPlayer player, EnderMan target, boolean calcFailed) {
+        BlockPos feet = ctx.playerFeet();
+        if (!feet.equals(at) || !player.onGround()) {
+            if (calcFailed || ++ticks > REACH_TICKS) {
+                fail("couldn't dig the pit");
+                return null;
+            }
+            return new Step(new GoalBlock(at));
+        }
+        ticks = 0;
+        EnderMan hit = inReach(player, target);
+        if (hit != null) {
+            idle = 0;
+            swing(player, hit);
+            return new Step(null);
+        }
+        if (healed(player) || ++idle > HOLD_TICKS) {
+            leave("healed (" + HealthPolicy.hearts(player.getHealth()) + ")");
+            return null;
+        }
+        // Waiting for it to come, or to heal: looking down (a stare from here would draw more).
+        x.look(new Rotation(player.getYRot(), 60), true);
+        return new Step(null);
+    }
+
+    /** The target, or the nearest other angry enderman, if it can be hit from here. */
+    private EnderMan inReach(LocalPlayer player, EnderMan target) {
+        if (target != null && target.isAlive() && player.isWithinEntityInteractionRange(target, -0.25D) && player.hasLineOfSight(target)) {
+            return target;
+        }
+        return ctx.entitiesStream().filter(e -> e instanceof EnderMan m && angry(m))
+                .map(e -> (EnderMan) e)
+                .filter(m -> player.isWithinEntityInteractionRange(m, -0.25D) && player.hasLineOfSight(m))
+                .min(java.util.Comparator.comparingDouble(m -> m.distanceToSqr(player)))
+                .orElse(null);
+    }
+
+    /** A plain hit at full strength (a jump would lift the head out of the pit and into its reach). */
+    private void swing(LocalPlayer player, EnderMan enderman) {
+        int slot = InventoryOps.toHotbar(ctx, s -> s.is(net.minecraft.tags.ItemTags.SWORDS));
+        if (slot >= 0) player.getInventory().setSelectedSlot(slot);
+        // Its body: aimed at its feet, the look from below the ground meets the pit's rim.
+        var box = enderman.getBoundingBox();
+        x.lookAt(new net.minecraft.world.phys.Vec3((box.minX + box.maxX) / 2, box.minY + 1.2, (box.minZ + box.maxZ) / 2), true);
+        if (player.getAttackStrengthScale(0.5F) >= 0.95F) {
+            ctx.minecraft().gameMode.attack(player, enderman);
+            DihEntities.swing(player, InteractionHand.MAIN_HAND);
+        }
+    }
+
+    /**
+     * Whether two blocks straight down from {@code feet} can be dug quickly with what is carried, and the pit is safe:
+     * solid ground under it and no liquid beside it.
+     */
+    private boolean pitDiggable(Level level, BlockPos feet) {
+        LocalPlayer player = ctx.player();
+        if (!player.onGround()) return false;
+        int digTicks = 0;
+        for (int dy = 1; dy <= 2; dy++) {
+            BlockPos p = feet.below(dy);
+            BlockState state = level.getBlockState(p);
+            if (state.isAir() || !level.getFluidState(p).isEmpty()) return false;
+            int t = digTicks(player, state, level, p);
+            if (t < 0) return false;
+            digTicks += t;
+            for (Direction d : Direction.Plane.HORIZONTAL) {
+                if (!level.getFluidState(p.relative(d)).isEmpty()) return false;
+            }
+        }
+        BlockPos floor = feet.below(3);
+        if (!level.getBlockState(floor).isFaceSturdy(level, floor, Direction.UP)) return false;
+        return digTicks <= MAX_DIG_TICKS;
+    }
+
+    /** Ticks to break {@code state} with the best tool carried, or -1 when it can't be broken. */
+    static int digTicks(LocalPlayer player, BlockState state, Level level, BlockPos pos) {
+        float hardness = state.getDestroySpeed(level, pos);
+        if (hardness < 0) return -1;
+        if (hardness == 0) return 1;
+        float best = 1;
+        boolean drops = !state.requiresCorrectToolForDrops();
+        for (ItemStack stack : player.getInventory().getNonEquipmentItems()) {
+            if (stack.isEmpty()) continue;
+            float speed = stack.getDestroySpeed(state);
+            if (speed > best) best = speed;
+            if (stack.isCorrectToolForDrops(state)) drops = true;
+        }
+        double perTick = best / hardness / (drops ? 30.0 : 100.0);
+        return (int) Math.ceil(1.0 / perTick);
+    }
+
+    // ---------------------------------------------------------------- a pool
+
+    private Step pool(LocalPlayer player, boolean calcFailed) {
+        BlockPos feet = ctx.playerFeet();
+        if (!ctx.world().getFluidState(feet).is(FluidTags.WATER) || feet.distManhattan(at) > 1) {
+            if (calcFailed || ++ticks > REACH_TICKS) {
+                fail("couldn't get into the water");
+                return null;
+            }
+            return new Step(new GoalBlock(at));
+        }
+        ticks = 0;
+        if ((healed(player) && !angryNear(player, 3)) || ++idle > HOLD_TICKS) {
+            leave("healed (" + HealthPolicy.hearts(player.getHealth()) + ")");
+            return null;
+        }
+        x.look(new Rotation(player.getYRot(), 80), true);
+        return new Step(null);
+    }
+
+    /** The nearest water with water {@link #POOL_MARGIN} all round it at the top, within {@link #POOL_RANGE}. */
+    private static BlockPos pool(Level level, BlockPos feet) {
+        BlockPos best = null;
+        double bestD = Double.MAX_VALUE;
+        for (int dx = -POOL_RANGE; dx <= POOL_RANGE; dx++) {
+            for (int dz = -POOL_RANGE; dz <= POOL_RANGE; dz++) {
+                for (int dy = -3; dy <= 2; dy++) {
+                    BlockPos p = feet.offset(dx, dy, dz);
+                    if (!openWater(level, p)) continue;
+                    double d = p.distSqr(feet);
+                    if (d >= bestD) continue;
+                    boolean wide = true;
+                    for (int ax = -POOL_MARGIN; ax <= POOL_MARGIN && wide; ax++) {
+                        for (int az = -POOL_MARGIN; az <= POOL_MARGIN && wide; az++) {
+                            wide = level.getFluidState(p.offset(ax, 0, az)).is(FluidTags.WATER);
+                        }
+                    }
+                    if (wide) {
+                        best = p;
+                        bestD = d;
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    /** Water at the top: open air above it. */
+    private static boolean openWater(Level level, BlockPos p) {
+        return level.getFluidState(p).is(FluidTags.WATER) && level.getBlockState(p.above()).isAir();
+    }
+
+    // ---------------------------------------------------------------- helpers
+
+    private boolean has(net.minecraft.world.item.Item item) {
+        return ctx.player().getInventory().getNonEquipmentItems().stream().anyMatch(s -> s.is(item));
+    }
+
+    /** An angry enderman within {@code distance}. */
+    private boolean angryNear(LocalPlayer player, double distance) {
+        return ctx.entitiesStream().anyMatch(e -> e instanceof EnderMan m && angry(m) && e.distanceToSqr(player) <= distance * distance);
+    }
+}

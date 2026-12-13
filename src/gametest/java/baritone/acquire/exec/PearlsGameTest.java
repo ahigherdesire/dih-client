@@ -44,8 +44,9 @@ public final class PearlsGameTest implements FabricClientGameTest {
             for (String scenario : scenarios) {
                 report.add(switch (scenario.trim()) {
                     case "barter" -> barter(context);
-                    case "endermen" -> endermen(context, false);
-                    case "endermen-boat" -> endermen(context, true);
+                    case "endermen" -> endermen(context, false, false);
+                    case "endermen-boat" -> endermen(context, true, false);
+                    case "endermen-water" -> endermen(context, false, true);
                     default -> throw new IllegalArgumentException("no pearls scenario " + scenario);
                 });
             }
@@ -123,7 +124,7 @@ public final class PearlsGameTest implements FabricClientGameTest {
     }
 
     /** @param boat with an oak boat to hand: the hunt traps them in it */
-    private static String endermen(ClientGameTestContext context, boolean boat) {
+    private static String endermen(ClientGameTestContext context, boolean boat, boolean water) {
         try (TestSingleplayerContext world = world(context)) {
             context.waitFor(client -> client.player != null && client.level != null);
             TestPads.load(context, world, Level.OVERWORLD, -32, -32, 32, 32);
@@ -147,7 +148,10 @@ public final class PearlsGameTest implements FabricClientGameTest {
             // Looking at the ground: at eye level an enderman straight ahead takes the setup's wait as a stare.
             commands.add("/tp @p 0 " + y + " 0 0 90");
             commands.addAll(GEAR);
+            // A pickaxe by pearl time, as in any real run (it digs the pit an enderman can't reach into).
+            commands.add("/give @p minecraft:iron_pickaxe");
             if (boat) commands.add("/give @p minecraft:oak_boat");
+            if (water) commands.add("/give @p minecraft:water_bucket");
             // 40 of them 9 blocks apart, none within 9 of the start: still more than a warped forest holds, but each
             // apart enough to be fought on its own.
             for (int x = -27; x <= 27; x += 9) {
@@ -159,7 +163,7 @@ public final class PearlsGameTest implements FabricClientGameTest {
             for (String command : commands) world.getServer().runCommand(command);
             context.waitFor(client -> client.player.getInventory().getNonEquipmentItems().stream().anyMatch(stack -> stack.is(Items.COOKED_BEEF)));
             context.waitTicks(40);
-            String name = boat ? "endermen-boat" : "endermen";
+            String name = boat ? "endermen-boat" : water ? "endermen-water" : "endermen";
             List<String> events = listen(context, name);
             long start = context.computeOnClient(client -> client.level.getGameTime());
             boolean dead = run(context, "ender_pearl", 12, 20 * 60 * 15, events);

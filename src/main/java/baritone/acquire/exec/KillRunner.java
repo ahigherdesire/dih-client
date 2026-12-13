@@ -82,6 +82,8 @@ final class KillRunner extends RunnerBase {
     private final CombatRunner combat;
     /** Endermen with a boat to hand: trapped in it, where they can't teleport, then hit. */
     private final EndermanBoatTrap trap;
+    /** Endermen winning the fight: into water or a pit where they can't hit back, until healed. */
+    private final EndermanRefuge refuge;
     private State state = State.SEEK;
     private LivingEntity target;
     private Vec3 killSpot;
@@ -98,6 +100,7 @@ final class KillRunner extends RunnerBase {
         this.drop = InventoryReader.itemOf(step.item());
         this.combat = CombatRunner.of(x.baritone);
         this.trap = new EndermanBoatTrap(x);
+        this.refuge = new EndermanRefuge(x);
     }
 
     @Override
@@ -113,6 +116,8 @@ final class KillRunner extends RunnerBase {
                     // The boat from the last trap: broken and picked up before the next.
                     EndermanBoatTrap.Step recovering = trap.recover();
                     if (recovering != null) return recovering.goal() == null ? Result.pause() : follow(recovering.goal());
+                    Result sheltering = shelter(null, calcFailed);
+                    if (sheltering != null) return sheltering;
                     if (rest()) return Result.pause();
                     target = nearestTarget();
                     if (target == null) {
@@ -143,6 +148,10 @@ final class KillRunner extends RunnerBase {
                         ticks = 0;
                         continue;
                     }
+                    if (target instanceof net.minecraft.world.entity.monster.EnderMan enderman) {
+                        Result sheltering = shelter(enderman, calcFailed);
+                        if (sheltering != null) return sheltering;
+                    }
                     if (target.isRemoved() || calcFailed) {
                         combat.release();
                         if (calcFailed) skipped.add(target.getId());
@@ -169,6 +178,11 @@ final class KillRunner extends RunnerBase {
                 case LOOT -> {
                     ItemEntity item = nearestDrop();
                     ticks++;
+                    // Hurt with more of them about: the drop waits (one by the pit is picked up from in it).
+                    if (refuge.mode() != EndermanRefuge.Mode.NONE && ticks <= LOOT_TICKS) {
+                        Result sheltering = shelter(null, calcFailed);
+                        if (sheltering != null) return sheltering;
+                    }
                     if (item == null && ticks > NO_DROP_TICKS || ticks > LOOT_TICKS || calcFailed) {
                         state = State.SEEK;
                         ticks = 0;
@@ -180,6 +194,15 @@ final class KillRunner extends RunnerBase {
             }
         }
         return Result.pause();
+    }
+
+    /** The refuge's step while one is wanted (endermen only), else null. */
+    private Result shelter(net.minecraft.world.entity.monster.EnderMan enderman, boolean calcFailed) {
+        if (!ROAMING.contains(step.entity())) return null;
+        EndermanRefuge.Step s = refuge.tick(enderman, calcFailed);
+        if (s == null) return null;
+        combat.release();
+        return s.goal() == null ? Result.pause() : walk(s.goal());
     }
 
     @Override
