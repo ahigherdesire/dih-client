@@ -1,4 +1,4 @@
-"""Builds the soundtrack: real meme clips from sfx/ plus a synthesized phonk beat, riser, choir and trombone. Writes out/mix.wav."""
+"""Builds the soundtrack: real meme clips from sfx/ plus a synthesized phonk beat, edit hits, riser, choir and trombone. Writes out/mix.wav."""
 import os
 import subprocess
 import wave
@@ -171,18 +171,53 @@ def clip(name, start=0.0, dur=None, fade=0.04, peak=0.9):
     return norm(x, peak)
 
 
-# ---------- TTS ----------
+# ---------- edit sounds ----------
 
-def tts(text, voice="en-us+m3", speed=165, pitch=40):
-    path = os.path.join(OUT, "tts_tmp.wav")
-    subprocess.run(["espeak-ng", "-v", voice, "-s", str(speed), "-p", str(pitch), "-w", path, text], check=True)
-    with wave.open(path) as w:
-        sr = w.getframerate()
-        d = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(float) / 32768
-    # resample to SR
-    d = np.interp(np.arange(0, len(d) * SR / sr) * sr / SR, np.arange(len(d)), d)
-    d = np.tanh(2.5 * d)  # a little crunch, TikTok-voice vibes
-    return norm(d, 0.8)
+def impact(depth=1.0):
+    """Cinematic hit: sub drop plus a noise crack, for edit cuts."""
+    tt = t(1.2)
+    f = 35 + 120 * np.exp(-tt * 14)
+    sub = np.sin(2 * np.pi * np.cumsum(f) / SR) * np.exp(-tt * 3.5)
+    crack = lp(rng.standard_normal(len(tt)), 6000) * np.exp(-tt * 25)
+    return norm(reverb(np.tanh(2 * depth * sub) + 0.5 * crack, 1.0, 0.25), 0.9)
+
+
+def whoosh(d=0.35):
+    tt = t(d)
+    n = rng.standard_normal(len(tt))
+    y = np.zeros_like(n)
+    for i, f in enumerate(np.geomspace(500, 7000, 8)):
+        seg = slice(int(i * len(n) / 8), int((i + 1) * len(n) / 8))
+        y[seg] = bp(n, f * 0.7, min(f * 1.4, 20000))[seg]
+    return norm(y * np.sin(np.pi * tt / d) ** 2, 0.6)
+
+
+def pop_sfx(step):
+    """Rising 'pop' for each doubling of the diamond stack."""
+    tt = t(0.25)
+    f = 500 * 2 ** (step / 6) * (1 + 0.6 * np.exp(-tt * 40))
+    return norm(np.sin(2 * np.pi * np.cumsum(f) / SR) * np.exp(-tt * 14), 0.5)
+
+
+def typing(d, rate=14):
+    """Keyboard clicks while the chat line types out."""
+    x = np.zeros(int(d * SR))
+    for i in range(int(d * rate)):
+        a = int((i / rate + rng.uniform(0, 0.02)) * SR)
+        c = bp(rng.standard_normal(int(0.02 * SR)), 1500, 6000) * np.exp(-np.arange(int(0.02 * SR)) / SR * 300)
+        x[a:a + len(c)] += c[: len(x) - a] * rng.uniform(0.6, 1)
+    return norm(x, 0.35)
+
+
+def tape_stop(x, d=0.6):
+    """Slow the last `d` seconds of x down to a stop, like a turntable losing power."""
+    n = int(d * SR)
+    head, tail = x[:-n], x[-n:]
+    speed = np.linspace(1, 0, n) ** 1.3
+    pos = np.cumsum(speed)
+    pos = pos[pos < len(tail) - 1]
+    slowed = np.interp(pos, np.arange(len(tail)), tail)
+    return np.concatenate([head, slowed * np.linspace(1, 0.3, len(slowed))])
 
 
 # ---------- mix ----------
@@ -196,39 +231,45 @@ def main():
         mix[a:a + n] += s[:n] * g
 
     boom = clip("vine-boom")
-    # hook: vine boom, then Tung Tung Tung Sahur coming for you
-    place(boom, HOOK_BOOM, 1.0)
-    place(clip("tungtungtungsahurr", 0.0, NORMAL - HOOK_BOOM - 0.1), HOOK_BOOM + 0.12, 0.6)
-    # normal clients: bruh, sad trombone, FAHH on the -1000 aura stamp
+    hit = impact()
+
+    # 1. admin asks in chat, vine boom, "I... am Steve."
+    place(typing(1.1), CHAT + 0.15, 0.8)
+    place(boom, STEVE, 1.0)
+    place(clip("i_am_steve"), STEVE + 0.05, 1.0)
+
+    # 2. normal clients
     place(clip("bruh"), NORMAL, 0.8)
-    place(sad_trombone(), NORMAL + 0.4, 0.5)
+    place(sad_trombone(), NORMAL + 0.35, 0.45)
     place(clip("fahh", peak=1.0), NORMAL_AURA, 1.0)
     place(whoosh_riser(DROP - MEANWHILE), MEANWHILE, 0.8)
 
-    # phonk drop: runs until the sleep gag, a meme line on every feature hit
-    p = phonk(8)
-    drop_len = int((SLEEP - DROP) * SR)
-    pp = p[:drop_len].copy()
-    pp[-int(0.03 * SR):] *= np.linspace(1, 0, int(0.03 * SR))
-    place(pp, DROP, 0.75)
-    place(boom, DROP, 0.9)
+    # 3. the edit: phonk from the drop to the admin finding out, tape-stopped at the end
+    p = phonk(12)[: int((DAFOE - DROP) * SR)]
+    place(tape_stop(p, 0.7), DROP, 0.75)
+    place(hit, DROP, 1.0)
     for i in range(len(FEATURES)):
-        place(clip(FEAT_SOUND[i][0], FEAT_SOUND[i][1], FEAT_LEN - 0.02), FEAT_START + i * FEAT_LEN, 0.55)
+        h = FEAT_START + i * FEAT_LEN
+        place(whoosh(), h - 0.3, 0.5)
+        place(impact(0.6), h, 0.45)
 
-    place(tts("bro went to sleep", speed=180, pitch=45), SLEEP + 0.05, 0.75)
-    place(heavenly(), PIPE, 0.9)
-    place(tts("how is he doing that", speed=175, pitch=60, voice="en-us+f3"), ADMIN + 0.1, 0.7)
-    place(boom, MOAI_BOOM, 1.0)
-    place(clip("i_am_steve"), MOAI_BOOM + 0.35, 1.0)
-    place(tts("rate it out of ten", speed=200, pitch=40), SIXSEVEN + 0.0, 0.7)
-    place(tts("six seven", speed=150, pitch=30), SIXSEVEN + 0.75, 0.9)
+    # 4. diamonds double on every beat, then "holy moly"
+    for k in range(CHEST_STEPS):
+        place(pop_sfx(k), CHEST + k * BEAT, 0.6)
+    place(clip("holy_moly"), HOLY, 1.0)
 
+    # 5. the admin finds out: silence, then the choir
+    place(heavenly(), DAFOE + 0.1, 0.9)
+
+    # 6. the admin at 3AM
+    place(boom, TUNG, 1.0)
+    place(clip("tungtungtungsahurr", 0.0, CTA - TUNG - 0.05, fade=0.1), TUNG + 0.1, 0.7)
+
+    # 7. outro
     p2 = phonk(4)[: int((END - CTA + 1.0) * SR)]
     p2[-int(0.8 * SR):] *= np.linspace(1, 0, int(0.8 * SR))
-    place(p2, CTA, 0.7)
-    place(boom, CTA, 0.8)
-    place(tts("link in bio", speed=170, pitch=35), CTA + 1.5, 0.7)
-    place(clip("tungtungtungsahurr", 0.0, END - CTA - 2.2 + 0.6, fade=0.4), CTA + 2.2, 0.6)
+    place(p2, CTA, 0.75)
+    place(boom, CTA, 0.9)
 
     mix = np.tanh(1.3 * mix) / np.tanh(1.3)
     mix = norm(mix, 0.95)
@@ -237,7 +278,6 @@ def main():
         w.setsampwidth(2)
         w.setframerate(SR)
         w.writeframes((mix * 32767).astype(np.int16).tobytes())
-    os.remove(os.path.join(OUT, "tts_tmp.wav"))
     print("audio ok", len(mix) / SR, "s")
 
 

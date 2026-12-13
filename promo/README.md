@@ -5,37 +5,37 @@
 Real meme audio is in `sfx/`:
 - the vine boom ([KabelNJ/vineboom](https://github.com/KabelNJ/vineboom))
 - "bruh" and "fahh" (from the `memer-cli` npm package)
-- "pluh" and "holy moly" ([infofbnr/brainrot-soundboard](https://github.com/infofbnr/brainrot-soundboard))
+- "holy moly" ([infofbnr/brainrot-soundboard](https://github.com/infofbnr/brainrot-soundboard))
 - the Tung Tung Tung Sahur chant ([AkayStudio/brainrot](https://github.com/AkayStudio/brainrot))
-- Minecraft movie lines: "I... am Steve", "crafting table", "ender pearl", "iron golem", "woodland mansion" ([n3ong/ChickenJockeyMod](https://github.com/n3ong/ChickenJockeyMod))
+- "I... am Steve" from the Minecraft movie ([n3ong/ChickenJockeyMod](https://github.com/n3ong/ChickenJockeyMod))
 
-`audio.py` adds a synthesized 130 BPM phonk cowbell beat, a riser, a choir swell and a sad trombone. Voice lines use espeak-ng.
+`audio.py` adds a synthesized 130 BPM phonk cowbell beat, edit impacts and whooshes, keyboard clicks, a riser, a tape stop, a choir swell and a sad trombone.
 
-Images: Tung Tung Tung Sahur and `dafoe_looking_up.png` (supplied by hand) in `memes/`; feature icons from [Lucide](https://lucide.dev) (ISC, licence in `icons/LICENSE-lucide`), recoloured blue, in `icons/`; the DIH icon with its corner square recoloured light blue; backgrounds from DIH's pixel-block art in `website/assets/og.png`.
+Images: Tung Tung Tung Sahur and `dafoe_looking_up.png` (supplied by hand) in `memes/`; feature icons from [Lucide](https://lucide.dev) (ISC, licence in `icons/LICENSE-lucide`), recoloured blue, in `icons/`; the DIH icon with its corner square recoloured light blue; an original pixel diamond drawn in `video.py`; backgrounds from DIH's pixel-block art in `website/assets/og.png`.
 
-## Beats
+## Story
 
-| Time | Meme |
+| Time | Beat |
 |---|---|
-| 0.0 | Hook: "POV: you join a minecraft server with DIH CLIENT" |
-| 1.1 | Vine boom, deep-fried Tung Tung Tung Sahur with his chant: "the server admin:" |
-| 2.3 | "bruh", "normal clients: 400 random buttons nobody uses", sad trombone, **FAHH** on the -1000 AURA stamp |
-| 4.7 | "meanwhile DIH CLIENT:" riser |
-| 5.3 | Phonk drop, logo slam, then a feature on every second beat with its icon, the real command typed in chat, an aura counter, and a meme line: holy moly (packets), "CRAFTING TABLE" (macros), "ENDER PEARL" (Baritone), "IRON GOLEM" (`#ai`), "WOODLAND MANSION" (seed map), pluh (addons) |
-| 11.7 | "bro turned on #ai and went to sleep", then Willem Dafoe looking up with a choir: "him waking up to what #ai farmed overnight" |
-| 14.3 | Tung Tung Tung Sahur again: "server admin: HOW IS HE DOING THAT??", then vine boom on the DIH logo: "him:" "I... AM STEVE." |
-| 18.4 | "rate DIH CLIENT out of 10:" **6 7** |
-| 20.1 | Logo, github link, LINK IN BIO, "follow or Tung Tung Tung Sahur visits you tonight" with his chant |
+| 0.0 | "POV: you join a minecraft server with DIH CLIENT". Chat types out: `<Admin> who is this new guy??` |
+| 1.5 | Vine boom, "him:" on the DIH icon: **"I... AM STEVE."** |
+| 4.0 | "bruh", "normal clients: 400 random buttons nobody uses", sad trombone, **FAHH** on the red -1000 AURA stamp |
+| 5.9 | "meanwhile DIH CLIENT:" riser |
+| 6.5 | The edit: phonk drop, logo slam with speed lines, then packet control, macro editor, `#ai`, seed map on every second beat. Zoom punches, RGB split, flashes, shake, the real command typed in chat, aura counter |
+| 10.2 | "your chest after 5 minutes:" diamonds double on every beat up to x999,999, **HOLY MOLY** |
+| 14.0 | Tape stop, music cuts. Willem Dafoe looking up with a choir: "the server admin finding out how many diamonds you have:" |
+| 16.9 | Vine boom, Tung Tung Tung Sahur with his chant: "the server admin at 3AM:" |
+| 19.2 | Phonk back, logo, "get it before he gets you", LINK IN BIO, github link |
 
 ## Post caption
 
 ```
-I... am DIH CLIENT 💀 #minecraft #minecraftmods #minecraftmovie #iamsteve #67 #fyp
+the admin is not ready 💀 #minecraft #minecraftmods #iamsteve #minecraftmovie #fyp
 ```
 
 ## Rebuild
 
-Needs ffmpeg, espeak-ng, fonts-montserrat, fonts-bebas-neue, and Python with numpy, scipy and Pillow.
+Needs ffmpeg, fonts-montserrat, fonts-bebas-neue, and Python with numpy, scipy and Pillow.
 
 ```
 python3 promo/audio.py

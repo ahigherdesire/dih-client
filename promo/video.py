@@ -247,35 +247,131 @@ CLUTTER = ImageEnhance.Color(make_clutter().convert("RGB")).enhance(0.3).convert
 CLUTTER.alpha_composite(Image.new("RGBA", (W, H), (0, 0, 0, 120)))
 
 
+# ---------- edit effects ----------
+
+def rgb_split(img, px):
+    """Chromatic aberration: red shifted right, blue shifted left."""
+    if px < 1:
+        return img
+    r, g, b, a = img.split()
+    r = r.transform(img.size, Image.AFFINE, (1, 0, -px, 0, 1, 0))
+    b = b.transform(img.size, Image.AFFINE, (1, 0, px, 0, 1, 0))
+    return Image.merge("RGBA", (r, g, b, a))
+
+
+def speed_lines(img, t, t0, dur=0.5, n=70):
+    """Anime speed lines bursting from the center after a hit."""
+    if not (t0 <= t < t0 + dur):
+        return
+    k = (t - t0) / dur
+    ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(ov)
+    r = random.Random(int(t0 * 100))
+    for _ in range(n):
+        ang = r.uniform(0, 2 * math.pi)
+        r0 = r.uniform(380, 700) + 500 * k
+        r1 = r0 + r.uniform(250, 700)
+        w_ = r.randint(3, 10)
+        d.line((W / 2 + r0 * math.cos(ang), H / 2 + r0 * math.sin(ang),
+                W / 2 + r1 * math.cos(ang), H / 2 + r1 * math.sin(ang)), fill=(255, 255, 255, int(200 * (1 - k))), width=w_)
+    img.alpha_composite(ov)
+
+
+def hit_amount(t):
+    """1.0 right on an edit hit, decaying over ~0.2 s."""
+    best = 0.0
+    for h in HITS:
+        if h <= t < h + 0.4:
+            best = max(best, math.exp(-(t - h) * 14))
+    return best
+
+
+def grain(img, t, amount=14):
+    n = Image.effect_noise((W // 4, H // 4), amount).resize((W, H), Image.NEAREST)
+    n = Image.merge("RGBA", (n, n, n, Image.new("L", (W, H), 22)))
+    img.alpha_composite(n)
+
+
+def blue_grade(img, amount=0.35):
+    """Pull an image toward the DIH blue scheme."""
+    tint = Image.new("RGBA", img.size, (30, 60, 160, int(255 * amount)))
+    out = img.copy()
+    out.alpha_composite(tint)
+    return out
+
+
+# ---------- original pixel diamond (drawn here, not a Minecraft texture) ----------
+_GEM = ["..111111..",
+        ".13332221.",
+        "1343322221",
+        "1333222221",
+        ".13322221.",
+        "..132221..",
+        "...1221...",
+        "....11...."]
+_GEM_COL = {"1": (12, 40, 110, 255), "2": (40, 130, 235, 255), "3": (120, 205, 255, 255), "4": (255, 255, 255, 255)}
+
+
+def make_gem(px=14):
+    g = Image.new("RGBA", (10 * px, 8 * px), (0, 0, 0, 0))
+    d = ImageDraw.Draw(g)
+    for y, row in enumerate(_GEM):
+        for x, c in enumerate(row):
+            if c in _GEM_COL:
+                d.rectangle((x * px, y * px, x * px + px - 1, y * px + px - 1), fill=_GEM_COL[c])
+    return g
+
+
+GEM = make_gem()
+
+
 # ---------- scenes ----------
 
-def scene_hook(t):
-    img = cover(PIXELS, 1.05 + 0.05 * t / HOOK_BOOM).convert("RGBA")
-    img.alpha_composite(Image.new("RGBA", (W, H), BG + (200,)))
+def mc_chat(img, name, msg, y, t, t0, cps=26):
+    """One Minecraft-style chat line, big enough to read on a phone, typing out."""
+    d = ImageDraw.Draw(img)
+    f = font("/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf", 54)
+    tag = f"<{name}> "
+    n = int(max(0, t - t0) * cps)
+    shown = msg[:n]
+    full_w = d.textlength(tag + msg, font=f)
+    x0 = W / 2 - full_w / 2
+    d.rectangle((x0 - 26, y - 18, x0 + full_w + 26, y + 78), fill=(0, 0, 0, 175))
+    d.text((x0, y), tag, font=f, fill=GOLD)
+    cur = "_" if int(t * 4) % 2 == 0 and n < len(msg) + 8 else ""
+    d.text((x0 + d.textlength(tag, font=f), y), shown + cur, font=f, fill=(255, 255, 255))
+
+
+def scene_chat(t):
+    img = cover(PIXELS, 1.05 + 0.04 * t).convert("RGBA")
+    img.alpha_composite(Image.new("RGBA", (W, H), BG + (190,)))
     vig(img)
-    caption(img, "POV: you join a minecraft server with", 640, 88)
-    s = pop(t, 0.35, 0.2, 1.4)
-    if s:
-        lg = LOGO.resize((960, int(960 * LOGO.height / LOGO.width)), Image.LANCZOS)
-        paste_c(img, lg, W / 2, 900, s)
+    caption(img, "POV: you join a minecraft server with", 560, 80)
+    lg = LOGO.resize((900, int(900 * LOGO.height / LOGO.width)), Image.LANCZOS)
+    paste_c(img, lg, W / 2, 740, pop(t, 0.2, 0.2, 1.3) or 1)
+    mc_chat(img, "Admin", "who is this new guy??", 1150, t, CHAT + 0.15)
     return img
 
 
-def scene_boom(t):
-    lt = t - HOOK_BOOM
+def scene_steve(t):
+    lt = t - STEVE
     img = Image.new("RGBA", (W, H), (0, 0, 0, 255))
-    meme_card(img, meme("TungTungTung"), W / 2, 1060, 860, 1.0 + 0.3 * lt, border=0)
-    img = deep_fry(img, 0.45)
+    paste_c(img, ICON, W / 2, 960, 1.55 * (1 + 0.12 * lt))
+    img = deep_fry(img, 0.3)
     vig(img, glow=True)
-    caption(img, "the server admin:", 300, 110)
-    flash(img, t, HOOK_BOOM, (255, 255, 255), 0.08)
+    caption(img, "him:", 330, 130)
+    if lt > 0.05:
+        caption(img, "\"I...", 1460, 130, path=BEBAS_F, stroke=10)
+    if lt > STEVE_AM:
+        caption(img, "AM STEVE.\"", 1610, 150, path=BEBAS_F, stroke=10, fill=CYAN, scale=pop(t, STEVE + STEVE_AM, 0.1, 1.4))
+    flash(img, t, STEVE, (255, 255, 255), 0.1)
     return img
 
 
 def scene_normal(t):
     lt = t - NORMAL
     img = CLUTTER.copy()
-    caption(img, "normal clients:", 330, 100)
+    caption(img, "normal clients:", 330, 110)
     caption(img, "400 random buttons nobody uses", 820, 84, scale=1 + 0.03 * lt)
     if t >= NORMAL_AURA:
         s = pop(t, NORMAL_AURA, 0.12, 2.2)
@@ -283,15 +379,15 @@ def scene_normal(t):
         d = ImageDraw.Draw(st)
         d.rounded_rectangle((10, 10, 890, 250), 30, outline=RED, width=18)
         d.text((450, 135), "-1000 AURA", font=font(BEBAS_F, 165), fill=RED, anchor="mm")
-        paste_c(img, st, W / 2, 1180, s, rot=-12)
+        paste_c(img, st, W / 2, 1250, s, rot=-12)
     return img
 
 
 def scene_meanwhile(t):
     lt = (t - MEANWHILE) / (DROP - MEANWHILE)
     img = Image.new("RGBA", (W, H), (0, 0, 0, 255))
-    caption(img, "meanwhile", 700, 90, fill=(200, 200, 200))
-    caption(img, "DIH CLIENT:", 960, 150, path=BEBAS_F, fill=BLUE, scale=1 + 0.5 * lt ** 2, stroke=8)
+    caption(img, "meanwhile", 760, 90, fill=(200, 200, 200))
+    caption(img, "DIH CLIENT:", 960, 150, path=BEBAS_F, fill=BLUE, scale=1 + 0.6 * lt ** 2, stroke=8)
     return img
 
 
@@ -299,9 +395,9 @@ TINTS = [(10, 20, 70, 150), (0, 40, 120, 140), (0, 50, 70, 150), (20, 10, 90, 15
 
 
 def bg_drop(t):
-    """DIH's own pixel-block look (from the site's og image), pulsing on the beat."""
+    """DIH's own pixel-block look (from the site's og image), punching in on every beat."""
     i = int((t - DROP) / (BEAT * 2)) % len(TINTS)
-    z = 1.05 + 0.08 * beat_pulse(t, DROP)
+    z = 1.05 + 0.1 * beat_pulse(t, DROP)
     img = cover(PIXELS, z, cx=0.5 + 0.3 * math.sin((t - DROP) * 0.7), cy=0.5).convert("RGBA")
     img.alpha_composite(Image.new("RGBA", (W, H), TINTS[i]))
     vig(img)
@@ -317,6 +413,7 @@ def aura_counter(img, n, t, t_hit):
 
 def scene_drop(t):
     img = bg_drop(t)
+    speed_lines(img, t, DROP, 0.9)
     lg = LOGO.resize((980, int(980 * LOGO.height / LOGO.width)), Image.LANCZOS)
     s = pop(t, DROP, 0.15, 1.8) * (1 + 0.06 * beat_pulse(t, DROP))
     paste_c(img, ICON, W / 2, 760, 0.9 * s)
@@ -326,114 +423,114 @@ def scene_drop(t):
     return img
 
 
-FEAT_CMD = [".packet delay on", ".macro farm 100", "#goto 1000 64 -420", "#ai on", "#seedmap", ".addons"]
-
-
 def scene_feature(t):
     i = min(int((t - FEAT_START) / FEAT_LEN), len(FEATURES) - 1)
     t0 = FEAT_START + i * FEAT_LEN
-    name = FEATURES[i][0]
+    name, icon, cmd = FEATURES[i]
     img = bg_drop(t)
+    speed_lines(img, t, t0, 0.35, 40)
     p = beat_pulse(t, DROP)
-    paste_c(img, ICONS[FEATURES[i][1]], W / 2, 740 - 20 * p, pop(t, t0, 0.15, 1.5) * (1 + 0.06 * p),
-            rot=6 * math.sin((t - t0) * 9))
-    caption(img, name, 1260, 150, path=BEBAS_F, stroke=9, scale=pop(t, t0, 0.12, 1.3), highlight={"#AI": BLUE})
-    chat_line(img, FEAT_CMD[i], 1470, t, t0 + 0.12)
+    paste_c(img, ICONS[icon], W / 2, 740 - 20 * p, pop(t, t0, 0.15, 1.6) * (1 + 0.06 * p),
+            rot=(-1) ** i * 10 * math.exp(-(t - t0) * 6))
+    caption(img, name, 1260, 150, path=BEBAS_F, stroke=9, scale=pop(t, t0, 0.12, 1.3), highlight={"#AI": CYAN})
+    chat_line(img, cmd, 1470, t, t0 + 0.12)
     aura_counter(img, 1000 * (i + 1), t, t0)
     flash(img, t, t0, (255, 255, 255) if i % 2 == 0 else BLUE, 0.08)
     return img
 
 
-def scene_sleep(t):
-    lt = t - SLEEP
-    if t < PIPE:
-        img = Image.new("RGBA", (W, H), (8, 8, 20, 255))
-        caption(img, "bro turned on #ai and went to sleep", 640, 86, highlight={"#AI": BLUE})
-        chat_line(img, "#ai on", 960, t, SLEEP + 0.2)
-        for k in range(3):
-            a = (lt * 1.2 + k / 3) % 1
-            caption(img, "z", 1300 - a * 300, 70 + 50 * a, fill=(200, 200, 255), stroke=6)
-        return img
-    lt = t - PIPE
-    img = Image.new("RGBA", (W, H), (0, 0, 0, 255))
-    meme_card(img, meme("dafoe_looking_up"), W / 2, 1060, 1040, 1 + 0.12 * lt, border=0)
-    vig(img)
-    caption(img, "him waking up to what #ai farmed overnight:", 330, 80, highlight={"#AI": BLUE})
-    flash(img, t, PIPE, (255, 255, 255), 0.2)
+CHEST_COUNTS = [64, 512, 4096, 32768, 262144, 999999]
+
+
+def scene_chest(t):
+    k = min(int((t - CHEST) / BEAT), CHEST_STEPS - 1)
+    tk = CHEST + k * BEAT
+    img = bg_drop(t)
+    caption(img, "your chest after 5 minutes:", 300, 84)
+    # the stack: 2^k gems, more and smaller each beat
+    n = 2 ** k
+    cols = max(1, int(math.ceil(math.sqrt(n * 1.4))))
+    rows = int(math.ceil(n / cols))
+    size = min(820 / cols, 800 / rows / 0.8)
+    g = GEM.resize((max(4, int(size * 0.92)), max(3, int(size * 0.92 * 0.8))), Image.NEAREST)
+    top = 980 - rows * size * 0.8 / 2
+    left = W / 2 - cols * size / 2
+    s = pop(t, tk, 0.12, 1.25)
+    for j in range(n):
+        cx = left + (j % cols + 0.5) * size
+        cy = top + (j // cols + 0.5) * size * 0.8
+        paste_c(img, g, W / 2 + (cx - W / 2) * s, 980 + (cy - 980) * s, s)
+    d = ImageDraw.Draw(img)
+    f = font(BEBAS_F, int(190 * pop(t, tk, 0.12, 1.35)))
+    d.text((W / 2, 1560), f"x{CHEST_COUNTS[k]:,}", font=f, fill=CYAN, anchor="mm", stroke_width=12, stroke_fill=(0, 0, 0))
+    if t >= HOLY:
+        caption(img, "HOLY MOLY", 1760, 120, path=BEBAS_F, fill=GOLD, stroke=10, scale=pop(t, HOLY, 0.1, 1.6))
+        flash(img, t, HOLY, (255, 255, 255), 0.12)
+    flash(img, t, tk, (255, 255, 255), 0.06)
     return img
 
 
-def scene_admin(t):
-    lt = t - ADMIN
+def scene_dafoe(t):
+    lt = t - DAFOE
     img = Image.new("RGBA", (W, H), (0, 0, 0, 255))
-    meme_card(img, meme("TungTungTung"), W / 2, 1100, 820, 1 + 0.08 * ease_out(lt / 1.2), border=0)
+    meme_card(img, meme("dafoe_looking_up"), W / 2, 1080, 1080, 1 + 0.07 * lt, border=0)
+    img = blue_grade(img, 0.18)
+    vig(img)
+    caption(img, "the server admin finding out how many diamonds you have:", 330, 76, maxw=980)
+    return img
+
+
+def scene_tung(t):
+    lt = t - TUNG
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 255))
+    wob = 6 * math.sin(lt * 18) * math.exp(-lt * 1.5)
+    meme_card(img, meme("TungTungTung"), W / 2, 1080, 820, 1 + 0.18 * lt, rot=wob, border=0)
+    img = deep_fry(img, 0.35)
     vig(img, glow=True)
-    caption(img, "server admin:", 360, 100, fill=CYAN)
-    caption(img, "\"HOW IS HE DOING THAT??\"", 500, 72)
-    return img
-
-
-def scene_him(t):
-    lt = t - MOAI_BOOM
-    img = Image.new("RGBA", (W, H), (0, 0, 0, 255))
-    paste_c(img, ICON, W / 2, 1000, 1.5 * (1 + 0.2 * lt))
-    img = deep_fry(img, 0.3)
-    vig(img)
-    caption(img, "him:", 380, 120)
-    if lt > 0.35:
-        caption(img, "\"I...", 1500, 110, path=BEBAS_F, stroke=9)
-    if lt > 1.4:
-        caption(img, "AM STEVE.\"", 1630, 110, path=BEBAS_F, stroke=9, scale=pop(t, MOAI_BOOM + 1.4, 0.1, 1.3))
-    flash(img, t, MOAI_BOOM, (255, 255, 255), 0.08)
-    return img
-
-
-def scene_67(t):
-    lt = t - SIXSEVEN
-    img = Image.new("RGBA", (W, H), BLUE + (255,))
-    caption(img, "rate DIH CLIENT", 380, 100, highlight={"DIH": GOLD, "CLIENT": GOLD})
-    caption(img, "out of 10:", 500, 100)
-    if lt > 0.75:
-        bob = math.sin((lt - 0.75) * 16)
-        d = ImageDraw.Draw(img)
-        f = font(BEBAS_F, int(620 * pop(t, SIXSEVEN + 0.75, 0.12, 1.4)))
-        d.text((W / 2 - 190, 1150 - 90 * bob), "6", font=f, fill=(255, 255, 255), anchor="mm", stroke_width=16, stroke_fill=(0, 0, 0))
-        d.text((W / 2 + 190, 1150 + 90 * bob), "7", font=f, fill=(255, 255, 255), anchor="mm", stroke_width=16, stroke_fill=(0, 0, 0))
+    caption(img, "the server admin at 3AM:", 300, 96)
+    flash(img, t, TUNG, (255, 255, 255), 0.1)
     return img
 
 
 def scene_cta(t):
     lt = t - CTA
     img = bg_drop(t)
+    speed_lines(img, t, CTA, 0.7)
     p = beat_pulse(t, CTA)
-    meme_card(img, meme("TungTungTung"), W / 2, 470, 400, pop(t, CTA, 0.15, 1.5) * (1 + 0.04 * p), rot=-4)
+    paste_c(img, ICON, W / 2, 520, 0.85 * pop(t, CTA, 0.15, 1.6) * (1 + 0.05 * p))
     lg = LOGO.resize((960, int(960 * LOGO.height / LOGO.width)), Image.LANCZOS)
-    paste_c(img, lg, W / 2, 880, pop(t, CTA, 0.15, 1.6))
-    caption(img, "FREE • FABRIC • MC 26.2", 1030, 60, fill=(220, 220, 220), stroke=7)
-    if lt > 0.5:
-        caption(img, "github.com/ahigherdesire/dih-client", 1230, 50, stroke=7, scale=pop(t, CTA + 0.5, 0.12, 1.3))
-    if lt > 1.4:
-        caption(img, "LINK IN BIO", 1420, 140, path=BEBAS_F, fill=GOLD, stroke=10,
-                scale=pop(t, CTA + 1.4, 0.12, 1.5) * (1 + 0.05 * p))
-    if lt > 2.2:
-        caption(img, "follow or Tung Tung Tung Sahur visits you tonight", 1660, 62, maxw=900, stroke=8,
-                scale=pop(t, CTA + 2.2, 0.12, 1.3))
+    paste_c(img, lg, W / 2, 860, pop(t, CTA, 0.15, 1.6))
+    caption(img, "FREE • FABRIC • MC 26.2", 1010, 60, fill=(220, 220, 220), stroke=7)
+    if lt > 0.45:
+        caption(img, "get it before he gets you", 1200, 80, stroke=9, scale=pop(t, CTA + 0.45, 0.12, 1.3))
+    if lt > 1.2:
+        caption(img, "LINK IN BIO", 1420, 150, path=BEBAS_F, fill=GOLD, stroke=10,
+                scale=pop(t, CTA + 1.2, 0.12, 1.5) * (1 + 0.05 * p))
+    if lt > 1.8:
+        caption(img, "github.com/ahigherdesire/dih-client", 1610, 48, stroke=7, scale=pop(t, CTA + 1.8, 0.12, 1.3))
     flash(img, t, CTA, (255, 255, 255), 0.15)
     return img
 
 
 SCENES = [
-    (HOOK, scene_hook), (HOOK_BOOM, scene_boom), (NORMAL, scene_normal), (MEANWHILE, scene_meanwhile),
-    (DROP, scene_drop), (FEAT_START, scene_feature), (SLEEP, scene_sleep), (ADMIN, scene_admin),
-    (MOAI_BOOM, scene_him), (SIXSEVEN, scene_67), (CTA, scene_cta),
+    (CHAT, scene_chat), (STEVE, scene_steve), (NORMAL, scene_normal), (MEANWHILE, scene_meanwhile),
+    (DROP, scene_drop), (FEAT_START, scene_feature), (CHEST, scene_chest), (DAFOE, scene_dafoe),
+    (TUNG, scene_tung), (CTA, scene_cta),
 ]
-SHAKES = [(HOOK_BOOM, 45), (NORMAL_AURA, 40), (DROP, 40), (MOAI_BOOM, 45), (SIXSEVEN + 0.75, 25), (CTA, 30)] + \
-         [(FEAT_START + i * FEAT_LEN, 18) for i in range(len(FEATURES))]
+SHAKES = [(STEVE, 45), (NORMAL_AURA, 40), (DROP, 45), (HOLY, 35), (TUNG, 50), (CTA, 35)] + \
+         [(h, 20) for h in HITS]
 
 
 def render(t):
     fn = [f for s, f in SCENES if t >= s][-1]
     img = fn(t)
+    # edit hits: zoom punch + RGB split
+    h = hit_amount(t)
+    if h > 0.02:
+        z = 1 + 0.06 * h
+        zi = img.resize((int(W * z), int(H * z)), Image.BILINEAR)
+        ox, oy = (zi.width - W) // 2, (zi.height - H) // 2
+        img = rgb_split(zi.crop((ox, oy, ox + W, oy + H)), 22 * h)
     dx = dy = 0
     for t0, pw in SHAKES:
         if t0 <= t < t0 + 0.6:
@@ -443,6 +540,7 @@ def render(t):
     if dx or dy:
         z = img.resize((int(W * 1.08), int(H * 1.08)), Image.BILINEAR)
         img = z.crop((int(W * 0.04) + dx, int(H * 0.04) + dy, int(W * 0.04) + dx + W, int(H * 0.04) + dy + H))
+    grain(img, t)
     return img.convert("RGB")
 
 
