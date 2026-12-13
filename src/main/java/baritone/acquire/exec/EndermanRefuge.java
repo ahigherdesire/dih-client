@@ -49,6 +49,8 @@ final class EndermanRefuge {
     private static final int POOL_RANGE = 10;
     /** Water this far round a spot in a pool: further than an enderman's reach from its shore. */
     private static final int POOL_MARGIN = 2;
+    /** Times the pit is started again after a knockback before trying something else. */
+    private static final int PIT_RESTARTS = 4;
     /** A bucket's answer comes back a few ticks later. */
     private static final int USE_WAIT_TICKS = 10;
 
@@ -62,6 +64,9 @@ final class EndermanRefuge {
     private int wait;
     /** The water is being scooped back up. */
     private boolean taking;
+    /** The block being dug for the pit, to go on with rather than start over. */
+    private BlockPos digging;
+    private int restarts;
     /** In the refuge (on the water, on the pit's floor, in the pool). */
     private boolean settled;
     /** Kinds tried and failed since the last time the fight went well. */
@@ -156,6 +161,8 @@ final class EndermanRefuge {
         if (mode != Mode.NONE) x.logDirect("Out of the " + mode.name().toLowerCase() + ": " + why + ".");
         mode = Mode.NONE;
         at = null;
+        digging = null;
+        restarts = 0;
         taking = false;
         settled = false;
         ticks = 0;
@@ -239,13 +246,42 @@ final class EndermanRefuge {
 
     private Step pit(LocalPlayer player, EnderMan target, boolean calcFailed) {
         BlockPos feet = ctx.playerFeet();
-        if (!feet.equals(at) || !player.onGround()) {
-            if (calcFailed || ++ticks > REACH_TICKS) {
+        boolean inPit = feet.getX() == at.getX() && feet.getZ() == at.getZ() && feet.getY() <= at.getY() && player.onGround();
+        if (!inPit) {
+            if (++ticks > REACH_TICKS) {
                 fail("couldn't dig the pit");
                 return null;
             }
-            return new Step(new GoalBlock(at));
+            int top = at.getY() + 2;
+            boolean offColumn = feet.getX() != at.getX() || feet.getZ() != at.getZ();
+            if (offColumn || feet.getY() > top || feet.getY() < at.getY()) {
+                // Knocked off the column (a hit's knockback) before the pit was deep enough: dig where we stand.
+                if (!player.onGround()) return new Step(null);
+                if (++restarts > PIT_RESTARTS || !pitDiggable(ctx.world(), feet)) {
+                    fail("kept getting knocked out of the pit");
+                    return null;
+                }
+                at = feet.below(2);
+                digging = null;
+                return new Step(null);
+            }
+            // Straight down where we stand, by hand: a path would walk about under the knockback.
+            BlockPos below = feet.below();
+            if (!player.onGround() || ctx.world().getBlockState(below).isAir()) return new Step(null);
+            selectTool(player, ctx.world().getBlockState(below));
+            x.look(new Rotation(player.getYRot(), 90), true);
+            var gameMode = ctx.minecraft().gameMode;
+            if (!below.equals(digging)) {
+                gameMode.startDestroyBlock(below, Direction.UP);
+                digging = below;
+            } else {
+                gameMode.continueDestroyBlock(below, Direction.UP);
+            }
+            DihEntities.swing(player, InteractionHand.MAIN_HAND);
+            return new Step(null);
         }
+        restarts = 0;
+        digging = null;
         ticks = 0;
         settled = true;
         EnderMan hit = inReach(player, target);
@@ -273,6 +309,24 @@ final class EndermanRefuge {
                 .filter(m -> player.isWithinEntityInteractionRange(m, -0.25D) && player.hasLineOfSight(m))
                 .min(java.util.Comparator.comparingDouble(m -> m.distanceToSqr(player)))
                 .orElse(null);
+    }
+
+    /** The carried tool that breaks {@code state} fastest. */
+    private void selectTool(LocalPlayer player, BlockState state) {
+        var inv = player.getInventory();
+        int best = -1;
+        float bestSpeed = 1;
+        for (int i = 0; i < inv.getNonEquipmentItems().size(); i++) {
+            float speed = inv.getNonEquipmentItems().get(i).getDestroySpeed(state);
+            if (speed > bestSpeed) {
+                bestSpeed = speed;
+                best = i;
+            }
+        }
+        if (best < 0) return;
+        ItemStack want = inv.getNonEquipmentItems().get(best);
+        int slot = InventoryOps.toHotbar(ctx, s -> s == want);
+        if (slot >= 0) inv.setSelectedSlot(slot);
     }
 
     /** A plain hit at full strength (a jump would lift the head out of the pit and into its reach). */
