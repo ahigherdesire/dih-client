@@ -249,6 +249,12 @@ final class EndermanRefuge {
         }
         if (!settled) inWaterTicks = 0;
         settled = true;
+        // The empty bucket out of the hand: any right click with it (a shield raised, a use) takes the water back.
+        if (!taking && player.getMainHandItem().is(Items.BUCKET)) {
+            int sword = InventoryOps.toHotbar(ctx, st -> st.is(net.minecraft.tags.ItemTags.SWORDS));
+            int slot = sword >= 0 ? sword : InventoryOps.toHotbar(ctx, st -> !st.is(Items.BUCKET) && !st.is(Items.WATER_BUCKET));
+            if (slot >= 0) player.getInventory().setSelectedSlot(slot);
+        }
         inWaterTicks++;
         // Hit by one standing dry beside the water (it didn't spread there): no refuge, another kind instead. Not the
         // hits of the first second: the water takes that long to flow out round us.
