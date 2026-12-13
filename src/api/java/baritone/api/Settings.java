@@ -58,10 +58,20 @@ public final class Settings {
     private static final Logger LOGGER = LoggerFactory.getLogger("Baritone");
 
     /**
-     * Find the stronghold as a player would, by throwing eyes of ender and seeing where they cross, rather than from
-     * the integrated server or the world seed (those are the fallback once the eyes run out).
+     * Set seed (as in a set-seed speedrun): {@code #beat} may look structures up from the world seed, the way a runner
+     * reads a seed map: the singleplayer world's own (the same search as {@code /locate}), or one entered with
+     * {@code #seedinput} on a server. Off, a random seed: only what a player finds in game: eyes of ender for the
+     * stronghold, exploring for a fortress, structure blocks only once in sight, and the F3 pie chart (spawners and
+     * chests among the block entities the game renders). {@code #beat speedrun setseed} and {@code #beat speedrun
+     * random} set it.
      */
-    public final Setting<Boolean> strongholdByEyes = new Setting<>(true);
+    public final Setting<Boolean> setSeed = new Setting<>(false);
+
+    /**
+     * Set seed only: find the stronghold by throwing eyes of ender anyway, rather than looking it up from the seed. A
+     * random seed always throws eyes.
+     */
+    public final Setting<Boolean> strongholdByEyes = new Setting<>(false);
 
     /**
      * Allow Baritone to break blocks

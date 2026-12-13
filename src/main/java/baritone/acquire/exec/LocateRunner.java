@@ -25,10 +25,17 @@ import java.util.concurrent.CompletableFuture;
 
 /**
  * {@link Step.Locate} for a nether fortress or the stronghold: find where one is, walk there, and finish once nether
- * bricks are all around, or an end portal frame is close ({@link BaritoneWorldView#here}). Where it is comes from, in
- * order: the integrated server in singleplayer (the same search as {@code /locate}, and for the stronghold the portal
- * room itself), the world seed entered with {@code #seedinput} on a server, or, with neither, for a fortress,
- * exploring straight along the axis the player faces until one comes into view.
+ * bricks are all around, or an end portal frame is close ({@link BaritoneWorldView#here}).
+ *
+ * <p><b>Set seed</b> ({@code setSeed}): where it is comes from the seed, as a runner reads a seed map: the integrated
+ * server in singleplayer (the same search as {@code /locate}, and for the stronghold the portal room itself), or the
+ * world seed entered with {@code #seedinput} on a server. Eyes are thrown only when neither knows.
+ *
+ * <p><b>Random seed</b> (the default): nothing from the seed or the server, only what a player finds in game. The
+ * stronghold by throwing eyes of ender and digging down where they cross, then through the stone bricks in sight to
+ * the portal room's spawner on the pie chart ({@link PieChart}); a fortress by exploring straight along the axis the
+ * player faces until nether bricks come into sight or a spawner shows up on the pie chart. Structure blocks count
+ * only when the player can see them ({@link Sight}), never through the ground.
  */
 public final class LocateRunner extends RunnerBase {
 
@@ -76,6 +83,13 @@ public final class LocateRunner extends RunnerBase {
     private static final int REFINE_AT = 160;
     /** Near the estimate, a last throw: an eye that dives went for the stronghold itself. */
     private static final int FINAL_AT = 24;
+    /** Random seed, at the estimate with nothing in sight: dig down to these heights, where strongholds lie. */
+    private static final int[] DIG_TO = {30, 10, -10};
+    private int digLevel;
+    /** Heading for a spawner seen on the pie chart, not for bricks in sight. */
+    private boolean pieSpawner;
+    /** Pie-chart spawners that were reached and weren't a fortress's. */
+    private final java.util.Set<BlockPos> notFortress = new java.util.HashSet<>();
 
     LocateRunner(ExecContext x, Step.Locate step) {
         super(x);
@@ -98,7 +112,7 @@ public final class LocateRunner extends RunnerBase {
         switch (state) {
             case FIND -> {
                 // As a player would: throw eyes of ender and see where they fly.
-                if (search == null && stronghold() && byEyes() && x.have("minecraft:ender_eye") >= 1) {
+                if (search == null && stronghold() && (!setSeed() || byEyes()) && x.have("minecraft:ender_eye") >= 1) {
                     x.logDirect("Finding the stronghold by throwing eyes of ender.");
                     state = State.TRIANGULATE;
                     return Result.pause();
@@ -106,6 +120,15 @@ public final class LocateRunner extends RunnerBase {
                 if (search == null) search = find();
                 if (!search.isDone()) return Result.pause();
                 target = search.getNow(null);
+                if (target == null && stronghold() && !setSeed()) {
+                    return Result.failed("random seed: no eyes of ender to find the stronghold with");
+                }
+                if (target == null && stronghold() && x.have("minecraft:ender_eye") >= 1 && throwsMade < MAX_THROWS) {
+                    x.logDirect("Set seed, but the seed isn't known here (#seedinput it): throwing eyes instead.");
+                    search = null;
+                    state = State.TRIANGULATE;
+                    return Result.pause();
+                }
                 if (target == null && stronghold()) {
                     return Result.failed("no stronghold position known: play in singleplayer, or enter the world seed "
                             + "with #seedinput");
@@ -120,7 +143,8 @@ public final class LocateRunner extends RunnerBase {
                     if (Math.abs(dx) + Math.abs(dz) != 1) dx = 1;
                     if (dx != 0) dz = 0;
                     target = feet.offset(dx * EXPLORE_BLOCKS, 0, dz * EXPLORE_BLOCKS);
-                    x.logDirect("No fortress position known: exploring toward " + target.getX() + " " + target.getZ() + ".");
+                    x.logDirect((setSeed() ? "No fortress position known" : "Random seed") + ": exploring toward "
+                            + target.getX() + " " + target.getZ() + ", watching for nether bricks and the pie chart.");
                 } else {
                     x.logDirect(stronghold()
                             ? "Stronghold portal room at " + target.getX() + " " + target.getY() + " " + target.getZ() + "."
@@ -144,7 +168,12 @@ public final class LocateRunner extends RunnerBase {
                 boolean near = dx * dx + dz * dz <= CLOSE_BLOCKS * CLOSE_BLOCKS;
                 if (near || ticks % CHECK_EVERY == 1) {
                     // Nether bricks (or a portal frame) in view: the site is found, head for it.
-                    brick = stronghold() ? EndPortalRoom.nearestFrame(ctx, CLOSE_BLOCKS * 2) : nearestBrick();
+                    brick = stronghold() ? frame() : nearestBrick();
+                    pieSpawner = false;
+                    if (brick == null && !stronghold() && !setSeed()) {
+                        brick = fortressSpawner();
+                        pieSpawner = brick != null;
+                    }
                     if (brick != null) {
                         state = State.CLOSE_IN;
                         return Result.pause();
@@ -155,7 +184,24 @@ public final class LocateRunner extends RunnerBase {
                             explored.add(brickGoal);
                             brickGoal = null;
                         }
+                        if (brickGoal == null && !setSeed()) {
+                            // The pie chart: the portal room's spawner, dug straight to.
+                            BlockPos spawner = PieChart.spawner(ctx, p -> p.getY() < 60 && !beenNear(p));
+                            if (spawner != null) {
+                                if (trace()) System.out.println("[LocateRunner] pie chart: spawner at " + spawner.toShortString());
+                                brickGoal = spawner;
+                            }
+                        }
                         if (brickGoal == null) brickGoal = strongholdBricks();
+                        if (brickGoal == null && !setSeed() && digLevel < DIG_TO.length) {
+                            // Nothing in sight: dig down where the eyes crossed, as a runner does.
+                            BlockPos down = new BlockPos(target.getX(), DIG_TO[digLevel], target.getZ());
+                            if (feet.getY() <= down.getY() + 1 || calcFailed) {
+                                digLevel++;
+                                return Result.pause();
+                            }
+                            return walk(new GoalNear(down, 1));
+                        }
                         if (brickGoal == null) return Result.failed("no stronghold under " + target.getX() + " " + target.getZ());
                         return walk(new GoalNear(brickGoal, 1));
                     }
@@ -171,6 +217,13 @@ public final class LocateRunner extends RunnerBase {
                 return walk(new GoalXZ(target.getX(), target.getZ()));
             }
             case CLOSE_IN -> {
+                if (pieSpawner && (calcFailed || ctx.playerFeet().distSqr(brick) <= 3 * 3)) {
+                    // A spawner off the pie chart that turned out not to be a fortress's (a bastion's, a dungeon's).
+                    notFortress.add(brick);
+                    pieSpawner = false;
+                    state = State.GO;
+                    return Result.pause();
+                }
                 if (calcFailed) return Result.failed("no path to " + step.site().label() + " at " + brick.toShortString());
                 if (stronghold() && BaritoneWorldView.here(ctx) == Location.STRONGHOLD) return Result.done();
                 return walk(stronghold() ? new GoalNear(brick, 3) : new GoalGetToBlock(brick));
@@ -184,7 +237,12 @@ public final class LocateRunner extends RunnerBase {
         if (search != null) search.cancel(false);
     }
 
-    /** Whether to find the stronghold with eyes (the setting), rather than the server or the seed. */
+    /** Set seed: structures may be looked up from the seed (a seed map). Off: random seed, only what a player finds. */
+    static boolean setSeed() {
+        return baritone.Baritone.settings().setSeed.value;
+    }
+
+    /** Set seed: throw eyes anyway (the setting), rather than look the stronghold up. */
     private static boolean byEyes() {
         return baritone.Baritone.settings().strongholdByEyes.value;
     }
@@ -348,6 +406,19 @@ public final class LocateRunner extends RunnerBase {
                         Blocks.INFESTED_STONE_BRICKS, Blocks.INFESTED_MOSSY_STONE_BRICKS, Blocks.INFESTED_CRACKED_STONE_BRICKS),
                 512, -1, 4);
         BlockPos feet = ctx.playerFeet();
+        if (!setSeed()) {
+            // Only bricks in sight: nearest first, then the usual choice among those seen.
+            found = new java.util.ArrayList<>(found);
+            found.sort(Comparator.comparingDouble(p -> p.distSqr(feet)));
+            List<BlockPos> seen = new java.util.ArrayList<>();
+            int looks = 0;
+            for (BlockPos p : found) {
+                if (p.getY() > 56 || beenNear(p)) continue;
+                if (++looks > 96) break;
+                if (Sight.sees(ctx, p)) seen.add(p);
+            }
+            found = seen;
+        }
         BlockPos best = null;
         double bestScore = -1;
         for (BlockPos p : found) {
@@ -371,11 +442,13 @@ public final class LocateRunner extends RunnerBase {
     }
 
     private Result fallBack(String why) {
-        x.logDirect("Stopping the eye throws (" + why + ")" + (triangulated ? "." : "; looking it up instead."));
+        boolean lookUp = !triangulated && setSeed();
+        x.logDirect("Stopping the eye throws (" + why + ")" + (lookUp ? "; looking it up from the seed instead." : "."));
         if (triangulated) {
             state = State.GO;
             return Result.pause();
         }
+        if (!setSeed()) return Result.failed("random seed: the eyes didn't give the stronghold (" + why + ")");
         state = State.FIND;
         search = find();
         return Result.pause();
@@ -394,11 +467,41 @@ public final class LocateRunner extends RunnerBase {
         List<BlockPos> found = BaritoneAPI.getProvider().getWorldScanner().scanChunkRadius(
                 ctx, new BlockOptionalMetaLookup(Blocks.NETHER_BRICKS), 64, -1, 6);
         BlockPos feet = ctx.playerFeet();
+        if (!setSeed()) {
+            List<BlockPos> sorted = new java.util.ArrayList<>(found);
+            sorted.sort(Comparator.comparingDouble(p -> p.distSqr(feet)));
+            return Sight.nearestSeen(ctx, sorted);
+        }
         return found.stream().min(Comparator.comparingDouble(p -> p.distSqr(feet))).orElse(null);
+    }
+
+    /** Random seed, in the Nether: a spawner on the pie chart is a fortress's blaze spawner (or a bastion's). */
+    private BlockPos fortressSpawner() {
+        if (ctx.world().dimension() != net.minecraft.world.level.Level.NETHER) return null;
+        BlockPos spawner = PieChart.spawner(ctx, p -> notFortress.stream().noneMatch(b -> b.distSqr(p) < 24 * 24));
+        if (spawner != null && trace()) System.out.println("[LocateRunner] pie chart: spawner at " + spawner.toShortString());
+        return spawner;
+    }
+
+    /** The nearest end portal frame: set seed, any in the loaded chunks; random seed, only one in sight. */
+    private BlockPos frame() {
+        if (setSeed()) return EndPortalRoom.nearestFrame(ctx, CLOSE_BLOCKS * 2);
+        BlockPos feet = ctx.playerFeet();
+        List<BlockPos> near = EndPortalRoom.frames(ctx, (int) Math.ceil(CLOSE_BLOCKS * 2 / 16.0) + 1).stream()
+                .filter(p -> p.distSqr(feet) <= (double) CLOSE_BLOCKS * 2 * CLOSE_BLOCKS * 2).toList();
+        return Sight.nearestSeen(ctx, near);
+    }
+
+    /** Whether the stronghold walk has already been near {@code p}. */
+    private boolean beenNear(BlockPos p) {
+        for (BlockPos e : explored) if (e.distSqr(p) < 20 * 20) return true;
+        return false;
     }
 
     /** The fortress position from the integrated server or the seed, off the game thread; null when neither knows. */
     private CompletableFuture<BlockPos> find() {
+        // Random seed: no seed map, no /locate.
+        if (!setSeed()) return CompletableFuture.completedFuture(null);
         BlockPos origin = ctx.playerFeet();
         String query = stronghold() ? "tag:eye_of_ender_located" : "id:fortress";
         MinecraftServer server = ctx.minecraft().getSingleplayerServer();

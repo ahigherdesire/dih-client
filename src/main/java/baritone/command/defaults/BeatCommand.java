@@ -28,7 +28,23 @@ public class BeatCommand extends Command {
 
     @Override
     public void execute(String label, IArgConsumer args) throws CommandException {
-        String sub = args.hasAny() ? args.getString().toLowerCase(Locale.ROOT) : "";
+        List<String> words = new java.util.ArrayList<>();
+        while (args.hasAny()) words.add(args.getString().toLowerCase(Locale.ROOT));
+        // The seed mode, anywhere on the line: setseed (a seed map may be used) or random (only what a player finds).
+        for (String w : List.copyOf(words)) {
+            Boolean setSeed = switch (w) {
+                case "setseed", "set-seed", "ssg" -> true;
+                case "random", "randomseed", "rsg" -> false;
+                default -> null;
+            };
+            if (setSeed == null) continue;
+            words.remove(w);
+            Baritone.settings().setSeed.value = setSeed;
+            logDirect(setSeed ? "Set seed: structures are looked up from the seed (#seedinput on a server)."
+                    : "Random seed: no seed map; eyes, exploring and the pie chart only.");
+        }
+        String sub = words.isEmpty() ? "" : words.get(0);
+        String next = words.size() > 1 ? words.get(1) : "";
         BeatCampaign beat = ((Baritone) baritone).getBeatCampaign();
         try {
             String reply = switch (sub) {
@@ -37,8 +53,8 @@ public class BeatCommand extends Command {
                 case "resume" -> beat.resume();
                 case "stop" -> beat.stop();
                 case "status" -> beat.status();
-                case "restart" -> beat.restart(args.hasAny() && args.getString().equalsIgnoreCase("speedrun"));
-                case "speedrun" -> args.hasAny() && args.getString().equalsIgnoreCase("plan") ? beat.planSpeedrun() : beat.start(true);
+                case "restart" -> beat.restart(next.equals("speedrun"));
+                case "speedrun" -> next.equals("plan") ? beat.planSpeedrun() : beat.start(true);
                 default -> throw new CommandInvalidStateException("#beat " + sub + "? Try #beat, #beat plan, #beat resume, #beat stop.");
             };
             // start and resume say their own status line
@@ -52,6 +68,8 @@ public class BeatCommand extends Command {
     @Override
     public Stream<String> tabComplete(String label, IArgConsumer args) throws CommandException {
         if (args.hasExactlyOne()) return new TabCompleteHelper().append(SUBCOMMANDS.stream()).filterPrefix(args.getString()).stream();
+        args.getString();
+        if (args.hasExactlyOne()) return new TabCompleteHelper().append(Stream.of("plan", "speedrun", "setseed", "random")).filterPrefix(args.getString()).stream();
         return Stream.empty();
     }
 
@@ -66,8 +84,12 @@ public class BeatCommand extends Command {
                 "Beats the game as a campaign of 9 phases: gear, a nether portal, blaze rods, pearls, home to the",
                 "Overworld, eyes of ender, the stronghold, the End and the dragon. Progress is saved per world, so it",
                 "survives a crash or restart.",
-                "A speedrun skips the armour, takes 6 blaze rods and 12 pearls, finds the stronghold from the seed,",
-                "and blows the dragon up with beds while it perches. Its status shows the run timer.",
+                "A speedrun skips the armour, takes 6 blaze rods and 12 pearls, and blows the dragon up with beds",
+                "while it perches. Its status shows the run timer.",
+                "Add setseed or random to pick the seed mode (the setSeed setting). Set seed: structures are",
+                "looked up from the seed, as with a seed map (#seedinput on a server). Random (the default): no",
+                "seed map; eyes of ender for the stronghold, exploring for the fortress, structure blocks only once",
+                "in sight, and the F3 pie chart for spawners.",
                 "",
                 "Usage:",
                 "> beat - start, or carry on with this world's saved campaign",
@@ -78,7 +100,9 @@ public class BeatCommand extends Command {
                 "> beat restart - forget the saved campaign and start over",
                 "> beat speedrun - beat it the fast way: no armour, fewer rods and pearls, beds for the dragon",
                 "> beat speedrun plan - print the speedrun route",
-                "> beat restart speedrun - forget the saved campaign and start a speedrun"
+                "> beat restart speedrun - forget the saved campaign and start a speedrun",
+                "> beat speedrun setseed - a set-seed speedrun (seed map allowed)",
+                "> beat speedrun random - a random-seed speedrun (pie chart, eyes, no seed map)"
         );
     }
 }
