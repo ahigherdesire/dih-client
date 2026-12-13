@@ -115,7 +115,10 @@ final class EndermanRefuge {
         };
         if (Boolean.getBoolean("dih.combat.trace") && ctx.world().getGameTime() % 10 == 0) {
             System.out.println("[Refuge] " + mode + " at " + (at == null ? "-" : at.toShortString()) + " feet " + ctx.playerFeet().toShortString()
-                    + " health " + player.getHealth() + " ticks " + ticks + " idle " + idle + " step " + (step == null ? "none" : step.goal()));
+                    + " health " + player.getHealth() + " ticks " + ticks + " idle " + idle + " step " + (step == null ? "none" : step.goal())
+                    + (mode == Mode.PIT && at != null ? " walled " + walled(ctx.world(), at) : "")
+                    + " angry " + ctx.entitiesStream().filter(e -> e instanceof EnderMan m && angry(m) && e.distanceToSqr(player) <= 6 * 6)
+                    .map(e -> String.format("(%.1f %.1f %.1f)", e.getX(), e.getY(), e.getZ())).toList());
         }
         return step;
     }
