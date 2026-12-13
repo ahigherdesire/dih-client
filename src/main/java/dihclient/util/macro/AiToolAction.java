@@ -42,6 +42,12 @@ public class AiToolAction implements ContextMacroAction {
         ctx.setVariable("tool_output", MacroValue.text(result.text()));
     }
 
+    /** A shared macro never arrives able to run dangerous tools; the person who imports it turns that on themselves. */
+    @Override
+    public void sanitizeForSharing() {
+        allowDangerous = false;
+    }
+
     @Override
     public CompoundTag toTag() {
         CompoundTag tag = new CompoundTag();
