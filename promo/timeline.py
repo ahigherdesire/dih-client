@@ -11,28 +11,28 @@ NORMAL = 2.3        # "normal clients:" 400 buttons
 NORMAL_AURA = 3.7   # -1000 aura stamp
 MEANWHILE = 4.7     # riser
 DROP = 5.25         # phonk drop + logo slam
-FEATURES = [        # one hit every 2 beats after the logo: (text, brainrot image)
-    ("PACKET CONTROL", "BombardinoCrocodilo"),
-    ("MACRO EDITOR", "BallerinaCappucina"),
-    ("BARITONE PATHING", "TralaleroTralala"),
-    ("#ai PLAYS FOR YOU", "ChimpanziniBananini"),
-    ("SEED MAP", "LavacaSaturnoSaturnitaLirilli"),
-    ("ADDONS", "CappucinoAssassino"),
+FEATURES = [        # one hit every 2 beats after the logo: (text, DIH module icon in icons/)
+    ("PACKET CONTROL", "Packetlogger"),
+    ("MACRO EDITOR", "Macros"),
+    ("BARITONE PATHING", "Matchmaking"),
+    ("#ai PLAYS FOR YOU", "Scripts"),
+    ("SEED MAP", "Serverinfo"),
+    ("ADDONS", "Addons"),
 ]
-FEAT_SOUND = [      # (sfx clip, start second): each character's own audio under its hit
-    ("BombardinoCrocodilo", 0.0),
-    ("BallerinaCappucina", 0.0),
-    ("TralaleroTralala", 0.0),
-    ("ChimpanziniBananini", 0.0),
-    ("LavacaSaturnoSaturnitaLirilli", 0.0),
-    ("CappucinoAssassino", 0.75),
+FEAT_SOUND = [      # (sfx clip, start second) under each hit
+    ("holy_moly", 0.0),
+    ("crafting_table", 0.0),     # Minecraft movie
+    ("ender_pearl", 0.0),        # Minecraft movie
+    ("iron_golem", 0.0),         # Minecraft movie
+    ("woodland_mansion", 0.0),   # Minecraft movie
+    ("pluh", 0.0),
 ]
 FEAT_START = DROP + 2 * BEAT
 FEAT_LEN = 2 * BEAT
 SLEEP = FEAT_START + len(FEATURES) * FEAT_LEN   # ~12.79 "turned on #ai and went to sleep"
 PIPE = SLEEP + 1.35                              # wake-up: Dafoe looking up + heavenly choir
 ADMIN = PIPE + 1.25                              # "admin: how is he doing that??"
-MOAI_BOOM = ADMIN + 1.3                          # "him:" U Din Din Din Dun + vine boom
-SIXSEVEN = MOAI_BOOM + 1.35                      # rate it /10 -> 6 7
+MOAI_BOOM = ADMIN + 1.3                          # "him:" vine boom + "I... am Steve."
+SIXSEVEN = MOAI_BOOM + 2.8                      # rate it /10 -> 6 7
 CTA = SIXSEVEN + 1.7                             # logo + link, phonk back
 END = CTA + 3.6

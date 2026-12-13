@@ -157,8 +157,9 @@ SFX = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sfx")
 
 
 def clip(name, start=0.0, dur=None, fade=0.04, peak=0.9):
-    """Decode sfx/<name>.mp3 to mono float at SR, cut [start, start+dur], short fades, normalized."""
-    cmd = ["ffmpeg", "-v", "error", "-ss", str(start), "-i", os.path.join(SFX, name + ".mp3")]
+    """Decode sfx/<name>.(mp3|wav) to mono float at SR, cut [start, start+dur], short fades, normalized."""
+    path = next(os.path.join(SFX, f) for f in os.listdir(SFX) if f.rsplit(".", 1)[0] == name)
+    cmd = ["ffmpeg", "-v", "error", "-ss", str(start), "-i", path]
     if dur:
         cmd += ["-t", str(dur)]
     raw = subprocess.run(cmd + ["-ac", "1", "-ar", str(SR), "-f", "s16le", "-"], capture_output=True, check=True).stdout
@@ -204,7 +205,7 @@ def main():
     place(clip("fahh", peak=1.0), NORMAL_AURA, 1.0)
     place(whoosh_riser(DROP - MEANWHILE), MEANWHILE, 0.8)
 
-    # phonk drop: runs until the sleep gag, each feature shouts its brainrot character
+    # phonk drop: runs until the sleep gag, a meme line on every feature hit
     p = phonk(8)
     drop_len = int((SLEEP - DROP) * SR)
     pp = p[:drop_len].copy()
@@ -218,6 +219,7 @@ def main():
     place(heavenly(), PIPE, 0.9)
     place(tts("how is he doing that", speed=175, pitch=60, voice="en-us+f3"), ADMIN + 0.1, 0.7)
     place(boom, MOAI_BOOM, 1.0)
+    place(clip("i_am_steve"), MOAI_BOOM + 0.35, 1.0)
     place(tts("rate it out of ten", speed=200, pitch=40), SIXSEVEN + 0.0, 0.7)
     place(tts("six seven", speed=150, pitch=30), SIXSEVEN + 0.75, 0.9)
 

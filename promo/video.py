@@ -191,6 +191,24 @@ def meme_card(img, m, cx, cy, width, scale=1.0, rot=0.0, border=8):
     paste_c(img, card, cx, cy, 1.0, rot)
 
 
+def make_icon(name, size=440):
+    """DIH module icon from icons/, red with a black outline so it reads on any background."""
+    im = Image.open(os.path.join(HERE, "icons", name + ".png")).convert("RGBA")
+    im.thumbnail((size, size), Image.LANCZOS)
+    pad = 24
+    out = Image.new("RGBA", (im.width + 2 * pad, im.height + 2 * pad), (0, 0, 0, 0))
+    a = im.getchannel("A")
+    shadow = Image.new("RGBA", out.size, (0, 0, 0, 0))
+    shadow.paste((0, 0, 0, 255), (pad, pad), a)
+    shadow = shadow.filter(ImageFilter.MaxFilter(17))
+    out.alpha_composite(shadow)
+    out.alpha_composite(im, (pad, pad))
+    return out
+
+
+ICONS = {f[1]: make_icon(f[1]) for f in FEATURES}
+
+
 # ---------- fake "normal client" clutter ----------
 
 def make_clutter():
@@ -242,8 +260,7 @@ def scene_normal(t):
     lt = t - NORMAL
     img = CLUTTER.copy()
     caption(img, "normal clients:", 330, 100)
-    meme_card(img, meme("LirilliLarilla"), W / 2, 930, 640, 1 + 0.04 * lt)
-    caption(img, "400 random buttons nobody uses", 1520, 72)
+    caption(img, "400 random buttons nobody uses", 820, 84, scale=1 + 0.03 * lt)
     if t >= NORMAL_AURA:
         s = pop(t, NORMAL_AURA, 0.12, 2.2)
         st = Image.new("RGBA", (900, 260), (0, 0, 0, 0))
@@ -302,10 +319,8 @@ def scene_feature(t):
     name = FEATURES[i][0]
     img = bg_drop(t)
     p = beat_pulse(t, DROP)
-    m = meme(FEATURES[i][1])
-    width = 820 if m.width >= m.height else 640
-    meme_card(img, m, W / 2, 740 - 20 * p, width, pop(t, t0, 0.15, 1.4) * (1 + 0.04 * p),
-              rot=3 * math.sin((t - t0) * 9))
+    paste_c(img, ICONS[FEATURES[i][1]], W / 2, 740 - 20 * p, pop(t, t0, 0.15, 1.5) * (1 + 0.06 * p),
+            rot=6 * math.sin((t - t0) * 9))
     caption(img, name, 1260, 150, path=BEBAS_F, stroke=9, scale=pop(t, t0, 0.12, 1.3), highlight={"#AI": BLUE})
     chat_line(img, FEAT_CMD[i], 1470, t, t0 + 0.12)
     aura_counter(img, 1000 * (i + 1), t, t0)
@@ -345,10 +360,14 @@ def scene_admin(t):
 def scene_him(t):
     lt = t - MOAI_BOOM
     img = Image.new("RGBA", (W, H), (0, 0, 0, 255))
-    meme_card(img, meme("UDinMaDinDun"), W / 2, 1080, 880, 1 + 0.25 * lt, border=0)
-    img = ImageOps.grayscale(deep_fry(img, 0.5).convert("RGB")).convert("RGBA")
+    paste_c(img, ICON, W / 2, 1000, 1.5 * (1 + 0.2 * lt))
+    img = deep_fry(img, 0.3)
     vig(img)
     caption(img, "him:", 380, 120)
+    if lt > 0.35:
+        caption(img, "\"I...", 1500, 110, path=BEBAS_F, stroke=9)
+    if lt > 1.4:
+        caption(img, "AM STEVE.\"", 1630, 110, path=BEBAS_F, stroke=9, scale=pop(t, MOAI_BOOM + 1.4, 0.1, 1.3))
     flash(img, t, MOAI_BOOM, (255, 255, 255), 0.08)
     return img
 
