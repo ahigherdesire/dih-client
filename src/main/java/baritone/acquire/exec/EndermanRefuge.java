@@ -221,6 +221,9 @@ final class EndermanRefuge {
     private Step water(LocalPlayer player, EnderMan target) {
         Level level = ctx.world();
         boolean poured = level.getFluidState(at).is(FluidTags.WATER) && level.getFluidState(at).isSource();
+        if (!poured && settled && Boolean.getBoolean("dih.combat.trace")) {
+            System.out.println("[Refuge] the source at " + at.toShortString() + " is now " + level.getBlockState(at));
+        }
         if (!poured) {
             if (wait > 0) return new Step(null);
             if (taking) {
@@ -271,7 +274,11 @@ final class EndermanRefuge {
             ticks = 0;
             // Anywhere in its spread keeps them off; the flow carries a player off the source, and a path won't go
             // through flowing water, so only a player knocked right out of it walks back.
-            if (!player.isInWater()) return new Step(new baritone.api.pathing.goals.GoalNear(at, 1));
+            // Knocked out of it: walked back by hand when near (a path may bridge the water with a block, the
+            // source gone).
+            if (!player.isInWater() && Vec3.atBottomCenterOf(at).distanceTo(player.position()) > 5) {
+                return new Step(new baritone.api.pathing.goals.GoalNear(at, 1));
+            }
             // The flow carries us out to the edge of its spread, where one standing dry beside it reaches in: walk
             // back up it (a path won't go through flowing water; walking beats the push).
             Vec3 source = Vec3.atBottomCenterOf(at);
@@ -291,6 +298,10 @@ final class EndermanRefuge {
             return null;
         }
         Vec3 source = Vec3.atCenterOf(at);
+        if (!level.getFluidState(at).is(FluidTags.WATER)) {
+            leave("healed (" + HealthPolicy.hearts(player.getHealth()) + "), the water is gone");
+            return null;
+        }
         if (player.getEyePosition().distanceTo(source) > x.reach() - 0.5) {
             return new Step(new baritone.api.pathing.goals.GoalNear(at, 2));
         }
