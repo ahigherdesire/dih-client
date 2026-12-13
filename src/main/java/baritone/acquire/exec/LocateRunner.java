@@ -44,8 +44,15 @@ public final class LocateRunner extends RunnerBase {
     /** Steps of one eye throw. */
     private enum Throw { AIM, FLYING, PICKUP, MOVE }
 
-    /** How far to explore without a known position before giving up. */
-    static final int EXPLORE_BLOCKS = 2000;
+    /**
+     * Nether regions: fortresses and bastions share one placement, a 27-chunk grid from 0 0 with each start in the
+     * region's first 23 chunks, one structure a region (fortress 2 in 5).
+     */
+    static final int REGION_BLOCKS = 27 * 16;
+    /** The middle of where a region's structure starts. */
+    static final int REGION_MIDDLE = 23 * 16 / 2;
+    /** Regions explored out from 0 0: the four round it, then the ring beyond. */
+    static final int EXPLORE_RINGS = 2;
     /** Near the found position, head for the nearest nether brick in view. */
     private static final int CLOSE_BLOCKS = 48;
     private static final int CHECK_EVERY = 20;
@@ -55,6 +62,8 @@ public final class LocateRunner extends RunnerBase {
     private CompletableFuture<BlockPos> search;
     private BlockPos target;
     private boolean exploring;
+    /** The region middles still to explore. */
+    private List<BlockPos> route = new java.util.ArrayList<>();
     private BlockPos brick;
     private int ticks;
 
@@ -101,6 +110,23 @@ public final class LocateRunner extends RunnerBase {
         return site == Location.FORTRESS || site == Location.STRONGHOLD;
     }
 
+    /** The middles of the regions round 0 0, ring by ring, each ring nearest-first from {@code feet}. */
+    static List<BlockPos> exploreRoute(BlockPos feet) {
+        List<BlockPos> route = new java.util.ArrayList<>();
+        for (int ring = 0; ring < EXPLORE_RINGS; ring++) {
+            List<BlockPos> these = new java.util.ArrayList<>();
+            for (int rx = -ring - 1; rx <= ring; rx++) {
+                for (int rz = -ring - 1; rz <= ring; rz++) {
+                    if (Math.max(rx < 0 ? -rx - 1 : rx, rz < 0 ? -rz - 1 : rz) != ring) continue;
+                    these.add(new BlockPos(rx * REGION_BLOCKS + REGION_MIDDLE, feet.getY(), rz * REGION_BLOCKS + REGION_MIDDLE));
+                }
+            }
+            these.sort(java.util.Comparator.comparingDouble(p -> p.distSqr(feet)));
+            route.addAll(these);
+        }
+        return route;
+    }
+
     private boolean stronghold() {
         return step.site() == Location.STRONGHOLD;
     }
@@ -134,17 +160,13 @@ public final class LocateRunner extends RunnerBase {
                             + "with #seedinput");
                 }
                 if (target == null) {
-                    // Nothing known: explore straight ahead along the nearer axis.
+                    // Nothing known: through the middles of the nether regions round the origin, nearest first.
                     exploring = true;
-                    BlockPos feet = ctx.playerFeet();
-                    float yaw = ctx.player().getYRot();
-                    int dx = (int) Math.round(-Math.sin(Math.toRadians(yaw)));
-                    int dz = (int) Math.round(Math.cos(Math.toRadians(yaw)));
-                    if (Math.abs(dx) + Math.abs(dz) != 1) dx = 1;
-                    if (dx != 0) dz = 0;
-                    target = feet.offset(dx * EXPLORE_BLOCKS, 0, dz * EXPLORE_BLOCKS);
-                    x.logDirect((setSeed() ? "No fortress position known" : "Random seed") + ": exploring toward "
-                            + target.getX() + " " + target.getZ() + ", watching for nether bricks and the pie chart.");
+                    route = exploreRoute(ctx.playerFeet());
+                    target = route.remove(0);
+                    x.logDirect((setSeed() ? "No fortress position known" : "Random seed") + ": exploring the nether regions"
+                            + " round 0 0 (one fortress or bastion each), first " + target.getX() + " " + target.getZ()
+                            + ", watching for nether bricks and the pie chart.");
                 } else {
                     x.logDirect(stronghold()
                             ? "Stronghold portal room at " + target.getX() + " " + target.getY() + " " + target.getZ() + "."
@@ -210,7 +232,13 @@ public final class LocateRunner extends RunnerBase {
                         return walk(new GoalNear(target, 2));
                     }
                     if (near) {
-                        if (exploring) return Result.failed("explored " + EXPLORE_BLOCKS + " blocks and found no fortress");
+                        if (exploring && !route.isEmpty()) {
+                            // This region's middle and nothing in sight: a bastion's, or nothing; the next one.
+                            target = route.remove(0);
+                            x.logDirect("No fortress about here: on to " + target.getX() + " " + target.getZ() + ".");
+                            return Result.pause();
+                        }
+                        if (exploring) return Result.failed("explored the nether regions round 0 0 and found no fortress");
                         return Result.failed("no nether bricks in sight near " + target.getX() + " " + target.getZ());
                     }
                 }
