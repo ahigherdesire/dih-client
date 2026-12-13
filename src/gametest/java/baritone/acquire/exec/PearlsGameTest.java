@@ -154,7 +154,8 @@ public final class PearlsGameTest implements FabricClientGameTest {
             // The water run carries a boat as well: none to craft on the bare pad, and a walk off for wood leaves
             // the endermen behind.
             if (boat || water) commands.add("/give @p minecraft:oak_boat");
-            if (water) commands.add("/give @p minecraft:water_bucket");
+            // Every run has a water bucket by now (the portal was built with it).
+            commands.add("/give @p minecraft:water_bucket");
             // 40 of them 9 blocks apart, none within 9 of the start: still more than a warped forest holds, but each
             // apart enough to be fought on its own.
             for (int x = -27; x <= 27; x += 9) {

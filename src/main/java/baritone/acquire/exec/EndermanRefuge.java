@@ -20,7 +20,7 @@ import net.minecraft.world.phys.Vec3;
 
 /**
  * The speedrunner's way out of an enderman fight that is being lost: get where it can't hit back, heal, then go on.
- * The pit first (the fight goes on from it, and wins), water when no pit can be dug here, a pool last.
+ * Water first (one click), then a pit (the fight goes on from it, and wins), a pillar, a pool last.
  * <ul>
  *   <li><b>Water</b>, poured from a bucket at the feet: an enderman never walks into water and teleports away when it
  *   is wet, so standing in the spread of a source keeps them all off. Scooped back up once healed.</li>
@@ -147,6 +147,14 @@ final class EndermanRefuge {
         BlockPos feet = ctx.playerFeet();
         ticks = 0;
         idle = 0;
+        // Water first: one click, and every enderman about keeps off it. A pit or a pillar takes a second or two of
+        // digging or building under its hits, and a hit knocks us off the work.
+        if (!failed.contains(Mode.WATER) && has(Items.WATER_BUCKET) && level.dimension() != Level.NETHER) {
+            mode = Mode.WATER;
+            at = feet;
+            x.logDirect("Losing to the enderman (" + HealthPolicy.hearts(player.getHealth()) + "): water at my feet.");
+            return true;
+        }
         if (!failed.contains(Mode.PIT) && lastPit != null && openPit(level, lastPit) && !occupied(lastPit)
                 && Vec3.atCenterOf(lastPit).distanceTo(player.position()) <= REUSE_DISTANCE) {
             mode = Mode.PIT;
@@ -158,12 +166,6 @@ final class EndermanRefuge {
             mode = Mode.PIT;
             at = feet.below(2);
             x.logDirect("Losing to the enderman (" + HealthPolicy.hearts(player.getHealth()) + "): into a pit it can't reach into.");
-            return true;
-        }
-        if (!failed.contains(Mode.WATER) && has(Items.WATER_BUCKET) && level.dimension() != Level.NETHER) {
-            mode = Mode.WATER;
-            at = feet;
-            x.logDirect("Losing to the enderman (" + HealthPolicy.hearts(player.getHealth()) + "): water at my feet.");
             return true;
         }
         if (!failed.contains(Mode.PILLAR) && pillarable(level, feet)) {
