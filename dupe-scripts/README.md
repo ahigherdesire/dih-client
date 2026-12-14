@@ -35,8 +35,8 @@ Use a countable, disposable test item (e.g. one full stack) and re-note the base
 | `dupe_xcarry` | crafting grid on disconnect | builds + runs the `XCARRY` + disconnect macro |
 | `dupe_ess_sell` | EssentialsX `/sell` | sell + stash the same stack in one flushed burst |
 | `dupe_ess_ec` | EssentialsX ender chest (`/ec`) | ender-chest desync + relog |
-| `dupe_coinflip` | CoinFlip | create/cancel refund race on your own flip |
-| `dupe_mmc` | MMC (command-opened menu) | double / queued menu click before the server debits |
+| `dupe_coinflip` | CoinFlip (`/cf`) | create/cancel refund race on your own flip |
+| `dupe_ah` | AuctionHouse (`/ah`) | list + cancel/collect refund race, and GUI double-collect |
 
 ## Settings
 
@@ -59,3 +59,15 @@ The fix is server-side (see the end of `DUPE_TESTING.md`): reject container clic
 id no longer matches an open handler; persist container/chunk state atomically with inventory on
 disconnect; make cross-server and ender-chest save/load atomic; clear crafting/armor/offhand on
 disconnect before returning items; and validate economy commands against the item actually consumed.
+For AuctionHouse/CoinFlip, remove-then-refund must be atomic (lock the listing/stake before
+returning the item or crediting the win) so a cancel/collect can't fire twice.
+
+## About your other plugins
+
+On your stack (`CoinFlip /cf`, `AuctionHouse /ah`, `EssentialsX`, `mcMMO`, `PlotSquared`, `Vault`):
+
+- **CoinFlip, AuctionHouse, EssentialsX** are the item/economy-dupe surfaces — covered by the scripts above.
+- **Vault** isn't a dupe vector itself; it's the economy bridge, so a positive `dupe_ess_sell` or
+  `dupe_coinflip` result is money entering through Vault — the race is in the plugin, not Vault.
+- **mcMMO** and **PlotSquared** aren't item-duplication vectors this toolkit tests (skills/XP and
+  plot management don't duplicate stacks via these client paths), so there are no scripts for them.
