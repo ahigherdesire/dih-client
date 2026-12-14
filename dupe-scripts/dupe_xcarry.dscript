@@ -1,0 +1,36 @@
+// dupe_xcarry - crafting-grid disconnect test (DUPE_TESTING.md #6)
+//
+// Builds the XCARRY + DISCONNECT macro, puts the held item into the 2x2
+// crafting grid, then disconnects. Exploits a server that both returns/drops
+// crafting/armor/offhand contents on disconnect AND keeps them.
+//
+// Run:  hold a disposable stack, then .scripts run dupe_xcarry   (it disconnects you)
+// Read: rejoin, count inventory + anything dropped at your feet. Total > baseline = VULNERABLE.
+
+const ITEM        = "diamond";
+const USE_CRAFTING = "true";   // put the item in the 2x2 grid
+const USE_ARMOR    = "false";
+const USE_OFFHAND  = "false";
+const HARD_KICK    = false;    // true = KICK_DUPE sever instead of a clean disconnect
+
+function buildMacro() {
+    command(".macro delete xdupe");
+    command(".macro new xdupe");
+    command(".macro add xdupe XCARRY mode=PUT_IN useCrafting=" + USE_CRAFTING
+        + " useArmor=" + USE_ARMOR + " useOffhand=" + USE_OFFHAND + " carryCursor=true");
+    if (HARD_KICK) {
+        command(".macro add xdupe DISCONNECT mode=KICK_DUPE useNextAction=false kickMethod=INVALID_SLOT");
+    } else {
+        command(".macro add xdupe DISCONNECT mode=DISCONNECT");
+    }
+}
+
+function main() {
+    if (!inWorld()) { error("Join your server first."); }
+    if (!hasItem(ITEM)) { error("Hold/carry a stack of " + ITEM + " first."); }
+    print("Baseline: you carry " + count(ITEM) + " " + ITEM + ".");
+    buildMacro();
+    waitSeconds(0.5);
+    print("Firing xdupe (you will be disconnected; this is expected).");
+    macro("xdupe");
+}

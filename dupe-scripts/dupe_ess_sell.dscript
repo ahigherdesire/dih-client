@@ -1,0 +1,56 @@
+// dupe_ess_sell - EssentialsX /sell deposit race
+//
+// With an ender chest (or any container) open, queues a shift-click of the item
+// INTO the container and the `/sell` command together, then flushes both in one
+// burst. Exploits a /sell that snapshots your inventory count before the deposit
+// packet is applied: you keep the items in the container AND get paid.
+//
+// Run:  .scripts run dupe_ess_sell   (open /ec or a chest when prompted)
+// Read: after the burst, note your balance gain; relog and recount ITEM across
+//       inventory + the container. Items preserved AND money credited = VULNERABLE.
+
+const ITEM      = "diamond";
+const SELL_CMD  = "/sell diamond";   // your EssentialsX sell command for this item
+const OPEN_CMD  = "/ec";             // "" = open nearest OPEN_BLOCK instead
+const OPEN_BLOCK = "ender_chest";
+const SOLD_MSG  = "sold";            // chat text EssentialsX prints on a successful sell
+
+function openContainer() {
+    if (OPEN_CMD != "") {
+        command(OPEN_CMD);
+        return waitForGui(100);
+    }
+    return openNearest(OPEN_BLOCK, 5);
+}
+
+function main() {
+    if (!inWorld()) { error("Join your server first."); }
+    let before = count(ITEM);
+    if (before <= 0) { error("Carry at least one " + ITEM + " to test with."); }
+    print("Baseline: you carry " + before + " " + ITEM + ". Opening the container...");
+    if (!openContainer()) { error("No container opened within 5s."); }
+    waitSeconds(0.4);
+
+    command(".packet delay on");         // queue outgoing clicks + commands
+    waitSeconds(0.2);
+
+    let moved = deposit(ITEM);           // shift every stack into the container - queued
+    waitSeconds(0.1);
+    command(SELL_CMD);                   // sell command - queued in the same burst
+    waitSeconds(0.2);
+
+    command(".packet flush");            // release deposit + sell together
+    let sold = waitForChat(SOLD_MSG, 3); // did the server report a sale?
+    waitSeconds(0.5);
+    command(".gui close nopacket");
+
+    print("Queued a deposit of ~" + moved + " + the sell, flushed together.");
+    if (sold != null) { print("Server reported a sale: " + sold); }
+    print("RELOG and recount " + ITEM + " (inventory + container) and your balance.");
+    print("Items still present AND money gained = VULNERABLE; one or the other = patched.");
+}
+
+function onStop() {
+    command(".packet delay off");
+    closeGui();
+}

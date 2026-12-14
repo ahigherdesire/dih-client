@@ -1,0 +1,55 @@
+// dupe_ess_ec - EssentialsX ender chest desync/relog test (DUPE_TESTING.md #3/#5)
+//
+// Ender chests are often synced/saved separately from the main inventory, on a
+// weaker schedule. Opens /ec, desyncs the handler, extracts, closes with no
+// packet, then has you relog so the ender-chest save can race the inventory save.
+//
+// Run:  .scripts run dupe_ess_ec
+// Read: relog and recount ITEM across inventory + ender chest. Total up = VULNERABLE.
+
+const ITEM     = "diamond";
+const EC_CMD   = "/ec";     // your ender-chest command (EssentialsX: /ec or /enderchest)
+const PASSES   = 2;
+
+function pullItem() {
+    let moved = 0;
+    for (let i in range(guiSize())) {
+        if (slotItem(i) == ITEM) {
+            clickSlot(i, 0, true);
+            moved += 1;
+            waitSeconds(0.1);
+        }
+    }
+    return moved;
+}
+
+function main() {
+    if (!inWorld()) { error("Join your server first."); }
+    print("Baseline: you carry " + count(ITEM) + " " + ITEM + ". Put some in the ender chest first.");
+    command(EC_CMD);
+    if (!waitForGui(100)) { error("Ender chest did not open - check EC_CMD."); }
+    waitSeconds(0.4);
+
+    command(".gui save");
+    waitSeconds(0.2);
+    command(".gui desync");
+    waitSeconds(0.3);
+
+    let total = 0;
+    repeat (PASSES) {
+        total += pullItem();
+        waitSeconds(0.3);
+        command(".gui load");
+        waitSeconds(0.3);
+    }
+
+    command(".gui close nopacket");
+    waitSeconds(0.3);
+    print("Pulled " + total + " stack(s) from the ender chest after desync.");
+    print("RELOG now, reopen " + EC_CMD + ", and recount: ender chest still full AND you kept copies = VULNERABLE.");
+    print("Tip: on a proxy network, hop servers right after closing instead of relogging (cross-backend EC sync).");
+}
+
+function onStop() {
+    closeGui();
+}

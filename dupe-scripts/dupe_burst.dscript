@@ -1,0 +1,67 @@
+// dupe_burst - packet-delay burst test (DUPE_TESTING.md timing helpers)
+//
+// Queues your container clicks with `.packet delay on`, performs a withdraw and
+// a put-back, then releases everything with `.packet flush` so the server sees
+// them in one same-tick burst. Tests whether the server validates each click
+// against the live container state or trusts a batched burst.
+//
+// Run:  .scripts run dupe_burst   (open the container when prompted)
+// Read: relog and recount ITEM. Total up = VULNERABLE, same = patched.
+
+const ITEM       = "diamond";
+const OPEN_CMD   = "";        // "" = open nearest OPEN_BLOCK; else a command
+const OPEN_BLOCK = "chest";
+const CYCLES     = 3;         // withdraw/put-back cycles queued before the flush
+
+function openContainer() {
+    if (OPEN_CMD != "") {
+        command(OPEN_CMD);
+        return waitForGui(100);
+    }
+    return openNearest(OPEN_BLOCK, 5);
+}
+
+function firstFree() {
+    // first empty inventory slot shown in the GUI, or -1
+    for (let n in range(36)) {
+        if (slotItem(inventorySlot(n + 1)) == null) { return n + 1; }
+    }
+    return -1;
+}
+
+function main() {
+    if (!inWorld()) { error("Join your server first."); }
+    let before = count(ITEM);
+    print("Baseline: " + before + " " + ITEM + ". Open the container now...");
+    if (!openContainer()) { error("No container opened within 5s."); }
+    waitSeconds(0.3);
+
+    let src = findSlot(ITEM);            // a container slot holding the item
+    if (src < 0) { error("No " + ITEM + " in the container to test with."); }
+
+    command(".packet delay on");         // start queuing outgoing clicks
+    waitSeconds(0.2);
+
+    repeat (CYCLES) {
+        clickSlot(src, 0, true);         // withdraw (shift) - queued
+        waitSeconds(0.05);
+        let dest = firstFree();
+        if (dest > 0) {
+            clickInventory(dest, 0, true);  // push it back toward the container - queued
+        }
+        waitSeconds(0.05);
+    }
+
+    waitSeconds(0.2);
+    command(".packet flush");            // release the whole burst at once
+    waitSeconds(0.5);
+    command(".gui close nopacket");
+
+    print("Flushed " + CYCLES + " withdraw/put-back cycles as one burst.");
+    print("RELOG and recount " + ITEM + ": more than baseline = VULNERABLE; same = patched.");
+}
+
+function onStop() {
+    command(".packet delay off");
+    closeGui();
+}

@@ -1,0 +1,68 @@
+// dupe_desync - container close-packet desync test (DUPE_TESTING.md #5)
+//
+// Exploits a server that drops its container lock on a close packet while the
+// client keeps the screen open and interactable, so extraction clicks after
+// the close aren't committed to the container on disk.
+//
+// Run:  .scripts run dupe_desync   (then open the container when prompted)
+// Read: relog and recount ITEM. Total up = VULNERABLE, same = patched.
+
+const ITEM      = "diamond";   // disposable test item id
+const OPEN_CMD  = "";          // "" = open the nearest OPEN_BLOCK; else a command like "/pv 1"
+const OPEN_BLOCK = "chest";    // block to right-click when OPEN_CMD is ""
+const PASSES    = 1;           // how many extract passes before closing
+
+function openContainer() {
+    if (OPEN_CMD != "") {
+        command(OPEN_CMD);
+        return waitForGui(100);
+    }
+    return openNearest(OPEN_BLOCK, 5);
+}
+
+// shift-click every stack of ITEM out of the container's own slots
+function pullItem() {
+    let moved = 0;
+    for (let i in range(guiSize())) {
+        if (slotItem(i) == ITEM) {
+            clickSlot(i, 0, true);
+            moved += 1;
+            waitSeconds(0.1);
+        }
+    }
+    return moved;
+}
+
+function main() {
+    if (!inWorld()) { error("Join your server first."); }
+    let before = count(ITEM);
+    print("Baseline: you carry " + before + " " + ITEM + ". Open the container now...");
+
+    if (!openContainer()) { error("No container opened within 5s."); }
+    waitSeconds(0.3);
+
+    command(".gui save");        // snapshot the handler
+    waitSeconds(0.2);
+    command(".gui desync");      // send close packet; screen stays open
+    waitSeconds(0.3);
+
+    let total = 0;
+    repeat (PASSES) {
+        total += pullItem();
+        waitSeconds(0.3);
+        command(".gui load");    // re-serve the screen for another pass
+        waitSeconds(0.3);
+    }
+
+    command(".gui close nopacket");   // close locally; no close packet for the server to resync on
+    waitSeconds(0.3);
+
+    let after = count(ITEM);
+    print("Pulled " + total + " stack(s). You now carry " + after + " " + ITEM + ".");
+    print("If the clicks snapped back / the screen resynced -> patched.");
+    print("Else RELOG and recount: more " + ITEM + " than baseline AND the chest still full = VULNERABLE.");
+}
+
+function onStop() {
+    closeGui();
+}

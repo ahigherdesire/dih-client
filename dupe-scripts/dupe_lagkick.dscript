@@ -1,0 +1,44 @@
+// dupe_lagkick - kick/lag race test (DUPE_TESTING.md #1, highest single-server chance)
+//
+// Builds the KICK_DUPE macro in code, waits for you to open a chest, then fires
+// it: lag flood -> extract -> abrupt kick. Exploits a server that credits your
+// inventory from the extraction but loses the container/chunk write when the
+// connection is severed under packet flood.
+//
+// Run:  .scripts run dupe_lagkick   (then open the chest; it kicks you - expected)
+// Read: rejoin and recount ITEM AND check the chest. Both hold the items = VULNERABLE.
+
+const ITEM        = "diamond";
+const END_SLOT    = 26;    // 26 = single chest, 53 = double, 8 = dropper/dispenser
+const PACKET_COUNT = 500;  // raise (1000) if it doesn't dupe
+const LAG_METHOD  = "CLICK_SLOT";   // CLICK_SLOT needs no entity; BOAT_NBT/ENTITY_NBT hit harder (see dupe entity notes)
+const KICK_METHOD = "INVALID_SLOT"; // try HURT or CLIENT_SETTINGS if this doesn't sever hard enough
+
+function buildMacro() {
+    command(".macro delete lagdupe");
+    command(".macro new lagdupe");
+    command(".macro add lagdupe SAVE_GUI");
+    command(".macro add lagdupe DESYNC");
+    command(".macro add lagdupe DISCONNECT mode=KICK_DUPE useNextAction=true lagMethod=" + LAG_METHOD
+        + " kickMethod=" + KICK_METHOD + " packetCount=" + PACKET_COUNT);
+    command(".macro add lagdupe CONTAINER_CLICK_SEQUENCE slotSource=RANGE startSlot=0 endSlot=" + END_SLOT
+        + " containerInput=QUICK_MOVE");
+}
+
+function main() {
+    if (!inWorld()) { error("Join your server first."); }
+    print("Baseline: you carry " + count(ITEM) + " " + ITEM + ". Fill a chest with it and note the count.");
+    buildMacro();
+    waitSeconds(0.5);
+    print("Macro 'lagdupe' built. Open the chest now - the kick fires when it's open.");
+
+    if (!waitForGui(600)) { error("No chest opened within 30s."); }  // up to 30s to open it
+    waitSeconds(0.5);
+    print("Chest open - firing lagdupe (you will be disconnected; this is expected).");
+    macro("lagdupe");
+}
+
+function onStop() {
+    command(".packet delay off");
+    command(".gate end");
+}

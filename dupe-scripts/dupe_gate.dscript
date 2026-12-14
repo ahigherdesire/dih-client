@@ -1,0 +1,53 @@
+// dupe_gate - close-packet gate test (DUPE_TESTING.md timing helpers)
+//
+// Holds back the ServerboundContainerClosePacket with the packet gate, so a
+// stray close can't resync you while you pull items. Tests whether the server
+// relies on the client's close packet to re-validate container contents.
+//
+// Run:  .scripts run dupe_gate   (open the container when prompted)
+// Read: relog and recount ITEM. Total up = VULNERABLE, same = patched.
+
+const ITEM       = "diamond";
+const OPEN_CMD   = "";
+const OPEN_BLOCK = "chest";
+
+function openContainer() {
+    if (OPEN_CMD != "") {
+        command(OPEN_CMD);
+        return waitForGui(100);
+    }
+    return openNearest(OPEN_BLOCK, 5);
+}
+
+function main() {
+    if (!inWorld()) { error("Join your server first."); }
+    let before = count(ITEM);
+    print("Baseline: " + before + " " + ITEM + ". Open the container now...");
+    if (!openContainer()) { error("No container opened within 5s."); }
+    waitSeconds(0.3);
+
+    command(".gate cancel ServerboundContainerClosePacket");
+    waitSeconds(0.2);
+
+    let moved = 0;
+    for (let i in range(guiSize())) {
+        if (slotItem(i) == ITEM) {
+            clickSlot(i, 0, true);
+            moved += 1;
+            waitSeconds(0.1);
+        }
+    }
+
+    waitSeconds(0.3);
+    command(".gate end");                 // stop gating before we really close
+    waitSeconds(0.2);
+    command(".gui close nopacket");
+
+    print("Pulled " + moved + " stack(s) with the close packet gated.");
+    print("RELOG and recount " + ITEM + ": more than baseline = VULNERABLE; same = patched.");
+}
+
+function onStop() {
+    command(".gate end");
+    closeGui();
+}
