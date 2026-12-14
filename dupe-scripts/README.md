@@ -35,6 +35,7 @@ Use a countable, disposable test item (e.g. one full stack) and re-note the base
 | `dupe_xcarry` | crafting grid on disconnect | builds + runs the `XCARRY` + disconnect macro |
 | `dupe_ess_sell` | EssentialsX `/sell` | sell + stash the same stack in one flushed burst |
 | `dupe_ess_ec` | EssentialsX ender chest (`/ec`) | ender-chest desync + relog |
+| `dupe_vault` | player vault (`/pv`) | vault storage desync + save-timing relog race |
 | `dupe_coinflip` | CoinFlip (`/cf`) | create/cancel refund race on your own flip |
 | `dupe_ah` | AuctionHouse (`/ah`) | list + cancel/collect refund race, and GUI double-collect |
 
@@ -64,10 +65,12 @@ returning the item or crediting the win) so a cancel/collect can't fire twice.
 
 ## About your other plugins
 
-On your stack (`CoinFlip /cf`, `AuctionHouse /ah`, `EssentialsX`, `mcMMO`, `PlotSquared`, `Vault`):
+On your stack (`CoinFlip /cf`, `AuctionHouse /ah`, `EssentialsX`, a player-vault plugin `/pv`,
+`mcMMO`, `PlotSquared`):
 
-- **CoinFlip, AuctionHouse, EssentialsX** are the item/economy-dupe surfaces — covered by the scripts above.
-- **Vault** isn't a dupe vector itself; it's the economy bridge, so a positive `dupe_ess_sell` or
-  `dupe_coinflip` result is money entering through Vault — the race is in the plugin, not Vault.
+- **CoinFlip, AuctionHouse, EssentialsX** are the item/economy-dupe surfaces — covered above.
+- **Player vault (`/pv`)** is command-opened storage saved on the plugin's own schedule, so it's a
+  storage-desync + save-timing surface like the ender chest — `dupe_vault` targets it. The generic
+  container scripts (`dupe_desync`, `dupe_burst`, `dupe_gate`) also work on it once it's open.
 - **mcMMO** and **PlotSquared** aren't item-duplication vectors this toolkit tests (skills/XP and
   plot management don't duplicate stacks via these client paths), so there are no scripts for them.

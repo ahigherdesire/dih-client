@@ -1,0 +1,77 @@
+// dupe_vault - player-vault storage desync/relog test (DUPE_TESTING.md #5 + save-timing)
+//
+// Player vaults (PlayerVaults-style /pv) are command-opened storage saved by the
+// plugin on its own schedule, often separately from your player inventory. Opens
+// the vault, desyncs the handler, extracts, closes with no packet, then has you
+// relog so the vault write can race the inventory write.
+//
+// Run:  .scripts run dupe_vault
+// Read: relog, reopen the vault, recount ITEM across inventory + vault.
+//       Vault still full AND you kept copies = VULNERABLE.
+//
+// Set VAULT_CMD / VAULT_TITLE to match your vault plugin.
+
+const ITEM        = "diamond";
+const VAULT_CMD   = "/pv 1";        // open vault page 1 (PlayerVaults: /pv <n>; others: /vault)
+const VAULT_TITLE = "";             // text the vault title contains ("" = any)
+const PASSES      = 2;              // extract passes before closing
+const SWAP_CMD    = "";             // optional 2nd page/vault to test cross-page sync, e.g. "/pv 2"
+
+function pullItem() {
+    let moved = 0;
+    for (let i in range(guiSize())) {
+        if (slotItem(i) == ITEM) {
+            clickSlot(i, 0, true);
+            moved += 1;
+            waitSeconds(0.1);
+        }
+    }
+    return moved;
+}
+
+function desyncExtract() {
+    command(".gui save");
+    waitSeconds(0.2);
+    command(".gui desync");
+    waitSeconds(0.3);
+    let total = 0;
+    repeat (PASSES) {
+        total += pullItem();
+        waitSeconds(0.3);
+        command(".gui load");
+        waitSeconds(0.3);
+    }
+    command(".gui close nopacket");
+    waitSeconds(0.3);
+    return total;
+}
+
+function main() {
+    if (!inWorld()) { error("Join your server first."); }
+    print("Baseline: you carry " + count(ITEM) + " " + ITEM + ". Put some in the vault first.");
+
+    command(VAULT_CMD);
+    if (!waitForGui(100, VAULT_TITLE)) { error("Vault did not open - check VAULT_CMD/VAULT_TITLE."); }
+    waitSeconds(0.4);
+    let a = desyncExtract();
+    print("Pulled " + a + " stack(s) from " + VAULT_CMD + " after desync.");
+
+    // Optional: open a second page/vault immediately and pull again, to test
+    // whether pages share one save or race each other.
+    if (SWAP_CMD != "") {
+        command(SWAP_CMD);
+        if (waitForGui(100, VAULT_TITLE)) {
+            waitSeconds(0.4);
+            let b = desyncExtract();
+            print("Also pulled " + b + " stack(s) from " + SWAP_CMD + ".");
+        }
+    }
+
+    print("RELOG, reopen " + VAULT_CMD + ", and recount " + ITEM + " (inventory + vault).");
+    print("Vault still full AND copies kept = VULNERABLE; one clean copy = patched.");
+    print("Tip: if your vaults are shared across a proxy, hop servers right after closing instead of relogging.");
+}
+
+function onStop() {
+    closeGui();
+}
