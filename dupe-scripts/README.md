@@ -35,7 +35,7 @@ Use a countable, disposable test item (e.g. one full stack) and re-note the base
 | `dupe_xcarry` | crafting grid on disconnect | builds + runs the `XCARRY` + disconnect macro |
 | `dupe_ess_sell` | EssentialsX `/sell` | sell + stash the same stack in one flushed burst |
 | `dupe_ess_ec` | EssentialsX ender chest (`/ec`) | ender-chest desync + relog |
-| `dupe_vault` | player vault (`/pv`) | vault storage desync + save-timing relog race |
+| `dupe_vault` | player vault (`/vault` → click chest) | vault storage desync + save-timing relog race |
 | `dupe_coinflip` | CoinFlip (`/cf`) | create/cancel refund race on your own flip |
 | `dupe_ah` | AuctionHouse (`/ah`) | list + cancel/collect refund race, and GUI double-collect |
 
@@ -69,8 +69,9 @@ On your stack (`CoinFlip /cf`, `AuctionHouse /ah`, `EssentialsX`, a player-vault
 `mcMMO`, `PlotSquared`):
 
 - **CoinFlip, AuctionHouse, EssentialsX** are the item/economy-dupe surfaces — covered above.
-- **Player vault (`/pv`)** is command-opened storage saved on the plugin's own schedule, so it's a
-  storage-desync + save-timing surface like the ender chest — `dupe_vault` targets it. The generic
-  container scripts (`dupe_desync`, `dupe_burst`, `dupe_gate`) also work on it once it's open.
+- **Player vault (`/vault`)** is command-opened storage saved on the plugin's own schedule, so it's a
+  storage-desync + save-timing surface like the ender chest. `dupe_vault` opens `/vault`, clicks the
+  chest to enter the storage, then runs the desync/relog test. The generic container scripts
+  (`dupe_desync`, `dupe_burst`, `dupe_gate`) also work once you're inside the vault storage.
 - **mcMMO** and **PlotSquared** aren't item-duplication vectors this toolkit tests (skills/XP and
   plot management don't duplicate stacks via these client paths), so there are no scripts for them.

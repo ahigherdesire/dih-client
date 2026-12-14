@@ -1,21 +1,44 @@
 // dupe_vault - player-vault storage desync/relog test (DUPE_TESTING.md #5 + save-timing)
 //
-// Player vaults (PlayerVaults-style /pv) are command-opened storage saved by the
-// plugin on its own schedule, often separately from your player inventory. Opens
-// the vault, desyncs the handler, extracts, closes with no packet, then has you
-// relog so the vault write can race the inventory write.
+// This server's vault: `/vault` opens a selector menu, and you click the first
+// chest to enter the actual vault storage. The script does that navigation, then
+// desyncs the storage handler, extracts, closes with no packet, and has you relog
+// so the plugin's vault write can race the inventory write.
 //
 // Run:  .scripts run dupe_vault
 // Read: relog, reopen the vault, recount ITEM across inventory + vault.
 //       Vault still full AND you kept copies = VULNERABLE.
-//
-// Set VAULT_CMD / VAULT_TITLE to match your vault plugin.
 
-const ITEM        = "diamond";
-const VAULT_CMD   = "/pv 1";        // open vault page 1 (PlayerVaults: /pv <n>; others: /vault)
-const VAULT_TITLE = "";             // text the vault title contains ("" = any)
-const PASSES      = 2;              // extract passes before closing
-const SWAP_CMD    = "";             // optional 2nd page/vault to test cross-page sync, e.g. "/pv 2"
+const ITEM         = "diamond";
+const VAULT_CMD    = "/vault";     // command that opens the selector menu
+const SELECT_SLOT  = -1;           // selector slot of the chest to click; -1 = auto-find first CHEST_ID
+const CHEST_ID     = "chest";      // item id of the "enter vault" button in the selector
+const SWAP_SLOT    = -1;           // >=0 = a second vault's selector slot, to test cross-vault sync
+const PASSES       = 2;            // extract passes before closing
+
+// first selector slot holding the chest button, or -1
+function findChest() {
+    if (SELECT_SLOT >= 0) { return SELECT_SLOT; }
+    for (let i in range(guiSize())) {
+        if (slotItem(i) == CHEST_ID) { return i; }
+    }
+    return -1;
+}
+
+// /vault -> click the chosen chest -> wait for the storage GUI. Returns true if it opened.
+function enterVault(slot) {
+    command(VAULT_CMD);
+    if (!waitForGui(100)) { return false; }   // selector menu
+    waitSeconds(0.4);
+    let chest = slot;
+    if (chest < 0) { chest = findChest(); }
+    if (chest < 0) { error("No '" + CHEST_ID + "' button found in the selector - set SELECT_SLOT."); }
+    clickSlot(chest, 0, false);                // click the chest to enter the vault
+    // wait for the storage screen (a different GUI than the selector)
+    if (!waitForGui(100)) { return false; }
+    waitSeconds(0.4);
+    return true;
+}
 
 function pullItem() {
     let moved = 0;
@@ -50,24 +73,20 @@ function main() {
     if (!inWorld()) { error("Join your server first."); }
     print("Baseline: you carry " + count(ITEM) + " " + ITEM + ". Put some in the vault first.");
 
-    command(VAULT_CMD);
-    if (!waitForGui(100, VAULT_TITLE)) { error("Vault did not open - check VAULT_CMD/VAULT_TITLE."); }
-    waitSeconds(0.4);
+    if (!enterVault(SELECT_SLOT)) { error("Vault storage did not open - check VAULT_CMD/SELECT_SLOT/CHEST_ID."); }
     let a = desyncExtract();
-    print("Pulled " + a + " stack(s) from " + VAULT_CMD + " after desync.");
+    print("Pulled " + a + " stack(s) from the vault after desync.");
 
-    // Optional: open a second page/vault immediately and pull again, to test
-    // whether pages share one save or race each other.
-    if (SWAP_CMD != "") {
-        command(SWAP_CMD);
-        if (waitForGui(100, VAULT_TITLE)) {
-            waitSeconds(0.4);
+    // Optional: enter a second vault immediately and pull again, to test whether
+    // vaults share one save or race each other.
+    if (SWAP_SLOT >= 0) {
+        if (enterVault(SWAP_SLOT)) {
             let b = desyncExtract();
-            print("Also pulled " + b + " stack(s) from " + SWAP_CMD + ".");
+            print("Also pulled " + b + " stack(s) from the second vault.");
         }
     }
 
-    print("RELOG, reopen " + VAULT_CMD + ", and recount " + ITEM + " (inventory + vault).");
+    print("RELOG, reopen " + VAULT_CMD + " and the vault, and recount " + ITEM + " (inventory + vault).");
     print("Vault still full AND copies kept = VULNERABLE; one clean copy = patched.");
     print("Tip: if your vaults are shared across a proxy, hop servers right after closing instead of relogging.");
 }
